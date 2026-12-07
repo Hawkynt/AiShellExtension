@@ -22,6 +22,7 @@ export const COMMANDS = {
   close: command('Close the target tab.'),
   screenshot: command('Screenshot (PNG) of the visible part of the target tab.'),
   inspect: command('Summary of the page: fields, buttons, links, headings and visible text.', { chars: 'number' }),
+  outline: command('Structure of the page (or of an element) without its text: tags, ids, classes, data/role/aria attributes and text lengths.', { selector: 'string', depth: 'number', limit: 'number' }),
   text: command('Inner text of an element (CSS selector) or of the whole page.', { selector: 'string' }),
   click: onElement('Click an element found by CSS selector or by its exact visible text.'),
   fill: onElement('Replace the value of an input or textarea.', { value: 'string' }, ['value']),

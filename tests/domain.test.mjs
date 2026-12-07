@@ -7,7 +7,7 @@ import { normalizeTurns, toMarkdown, handoffPrompt, exportFileName, HANDOFF_INLI
 
 test('every spec §5 command is known', () => {
   const spec = ['tabs', 'open', 'navigate', 'activate', 'back', 'forward', 'reload', 'close', 'screenshot',
-    'inspect', 'text', 'click', 'fill', 'type', 'select', 'press', 'scroll', 'wait', 'eval'];
+    'inspect', 'outline', 'text', 'click', 'fill', 'type', 'select', 'press', 'scroll', 'wait', 'eval'];
   assert.deepEqual(Object.keys(COMMANDS).sort(), spec.sort());
 });
 
@@ -60,6 +60,7 @@ test('every provider names the selectors the page needs', () => {
   for (const p of PROVIDERS) {
     for (const k of ['turn', 'composer', 'send']) assert.ok(p.selectors[k], `${p.id}.${k}`);
     assert.ok(p.selectors.roleAttr || p.selectors.userTurn, `${p.id} can tell user from assistant`);
+    assert.ok(p.selectors.userAnchor, `${p.id} has user anchors for the structural fallback`);
     assert.match(p.newChatUrl, /^https:\/\//);
   }
 });

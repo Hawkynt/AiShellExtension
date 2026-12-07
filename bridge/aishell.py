@@ -59,6 +59,7 @@ COMMANDS = {
     "close": _command("Close the target tab."),
     "screenshot": _command("Screenshot (PNG) of the visible part of the target tab."),
     "inspect": _command("Summary of the page: fields, buttons, links, headings and visible text.", {"chars": "number"}),
+    "outline": _command("Structure of the page (or of an element) without its text: tags, ids, classes, data/role/aria attributes and text lengths.", {"selector": "string", "depth": "number", "limit": "number"}),
     "text": _command("Inner text of an element (CSS selector) or of the whole page.", {"selector": "string"}),
     "click": _on_element("Click an element found by CSS selector or by its exact visible text."),
     "fill": _on_element("Replace the value of an input or textarea.", {"value": "string"}, ["value"]),
@@ -313,7 +314,7 @@ def make_handler(bridge):
             parts = urllib.parse.urlsplit(self.path).path.strip("/").split("/")
             if parts == ["cmd"] and self._allowed():
                 data = self._body()
-                timeout = data.pop("timeout", 120)
+                timeout = data.pop("bridgeTimeout", 120)
                 return self._json(200, bridge.submit(data, timeout=float(timeout)))
             if parts == ["result"] and self._allowed():
                 data = self._body()
@@ -344,7 +345,7 @@ def make_server(bridge, port):
 # Agent side: send commands to a running bridge
 
 def send(cmd, port=DEFAULT_PORT, timeout=120):
-    req = urllib.request.Request(f"http://127.0.0.1:{port}/cmd", json.dumps({**cmd, "timeout": timeout}).encode(),
+    req = urllib.request.Request(f"http://127.0.0.1:{port}/cmd", json.dumps({**cmd, "bridgeTimeout": timeout}).encode(),
                                  {"X-AiShell": "1", "Content-Type": "application/json"})
     try:
         with urllib.request.urlopen(req, timeout=timeout + 10) as r:
@@ -377,6 +378,7 @@ _ARG_DOCS = {
     "value": "The value to enter.", "key": "Key name as in KeyboardEvent.key.", "ms": "Milliseconds.",
     "y": "Pixels to scroll down (negative: up).", "chars": "Characters of visible text to return (default 1500).",
     "code": "JavaScript expression.", "clear": "Clear the editor first.",
+    "depth": "How many levels to descend (default 12).", "limit": "Most elements to return (default 400).",
 }
 
 

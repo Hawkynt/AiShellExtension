@@ -58,7 +58,7 @@ HTTP endpoints:
 | --- | --- | --- |
 | `GET /next` | extension | Next queued command, or `204` after 25 s. |
 | `POST /result` | extension | `{ id, result }` for a command. |
-| `POST /cmd` | agent | Queue a command and wait (default 120 s) for its result. |
+| `POST /cmd` | agent | Queue a command and wait for its result: `bridgeTimeout` seconds (default 120), a field the bridge removes before the command goes on. A command's own `timeout` (ms to wait for an element) passes through untouched. |
 | `POST /ask` | extension | Start an ask job `{ prompt, context }`; answers `{ job }`. |
 | `GET /ask/<job>?from=<n>` | extension | Events of the job from index `n`, and whether it has finished. |
 | `POST /ask/<job>/cancel` | extension | Stop the job. |
@@ -90,6 +90,7 @@ option or menu item). Commands that need an element wait up to `timeout` ms (def
 | `close` | — | closes the target tab |
 | `screenshot` | — | `png: <data URL>` of the visible part |
 | `inspect` | `chars` (1500) | `value: { url, title, fields, buttons, links, headings, text }` |
+| `outline` | `selector`?, `depth` (12), `limit` (400) | `value`: the element tree under the selector (default `main`, else `body`) without any text — tag, id, class, `data-*`/`role`/`aria-label` attributes, text length; `truncated` when `limit` elements were reached |
 | `text` | `selector`? | `value`: inner text of the element or the page |
 | `click` | element | clicks it |
 | `fill` | element, `value` | replaces an input's / textarea's value the way a framework notices |
@@ -145,7 +146,19 @@ as JSON text. A result carrying `error` is returned with `isError: true`.
   instruction as text) instead of inline, since both providers accept pasted files.
 - *Save chat as Markdown* downloads the transcript (`<provider>-<yyyy-mm-dd-hhmm>.md`); it works on any
   chat of a provider, temporary or not.
-- An empty transcript answers "No messages found" and opens nothing.
+- The transcript is read in two ways, the first that finds turns wins:
+  1. **turn selector** — the provider's selector for whole turns, the role from an attribute or from
+     matching the user selector;
+  2. **structure** — the provider's *user anchors* (selectors that only mark the owner's messages)
+     are found; the conversation list is their lowest common ancestor (for a single anchor: the first
+     ancestor with two or more children that have text). Each child of the list with text is a turn:
+     a child holding an anchor yields the user turn(s), and any text it holds beyond them an assistant
+     turn; any other child is an assistant turn. Children that are forms, headers, footers, navigation
+     or hold the composer are skipped.
+  Lines that are only an accessibility label (`You said:`, `ChatGPT said:`, `Claude said:`) are
+  dropped.
+- An empty transcript answers "No messages found", with the number of turn-selector and user-anchor
+  matches, and opens nothing.
 - The provider page structure is not a published interface. Selectors live in one table
   (`src/domain/providers.js`) and are a hypothesis checked against the live sites; a mismatch shows up
   as an empty transcript or "composer not found", never as a silent wrong action.

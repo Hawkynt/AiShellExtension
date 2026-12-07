@@ -73,18 +73,19 @@ class GateTests(unittest.TestCase):
 
     def test_a_command_round_trips_through_the_extension(self):
         out = {}
-        t = threading.Thread(target=lambda: out.update(r=self.s.req("POST", "/cmd", {"cmd": "tabs", "timeout": 10})))
+        t = threading.Thread(target=lambda: out.update(r=self.s.req("POST", "/cmd", {"cmd": "wait", "selector": "#x", "timeout": 150, "bridgeTimeout": 10})))
         t.start()
         code, cmd = self.s.req("GET", "/next", headers={"Origin": EXT})
-        self.assertEqual((code, cmd["cmd"]), (200, "tabs"))
-        self.assertNotIn("timeout", cmd)
+        self.assertEqual((code, cmd["cmd"]), (200, "wait"))
+        self.assertNotIn("bridgeTimeout", cmd)
+        self.assertEqual(cmd["timeout"], 150, "the element timeout reaches the browser")
         self.s.req("POST", "/result", {"id": cmd["id"], "result": {"ok": True, "tabs": []}}, {"Origin": EXT})
         t.join(5)
         self.assertEqual(out["r"], (200, {"ok": True, "tabs": []}))
         self.assertIsNotNone(self.s.req("GET", "/status")[1]["extension"])
 
     def test_an_unanswered_command_times_out_with_a_hint(self):
-        code, body = self.s.req("POST", "/cmd", {"cmd": "tabs", "timeout": 0.2})
+        code, body = self.s.req("POST", "/cmd", {"cmd": "tabs", "bridgeTimeout": 0.2})
         self.assertEqual(body, {"error": "timeout: is the port switched on?"})
 
 

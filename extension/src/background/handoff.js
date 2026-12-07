@@ -3,21 +3,12 @@ import { api, waitLoaded } from './platform.js';
 import { providerFor } from '../domain/providers.js';
 import { normalizeTurns, toMarkdown, handoffPrompt, exportFileName } from '../domain/transcript.js';
 
-// Runs in the chat page: reads the turns in document order, outermost matches only.
-function extractTurns(sel) {
-  const all = [...document.querySelectorAll(sel.turn)];
-  const top = all.filter((el) => !all.some((o) => o !== el && o.contains(el)));
-  return top.map((el) => ({
-    role: sel.roleAttr ? el.getAttribute(sel.roleAttr) : (el.matches(sel.userTurn) ? 'user' : 'assistant'),
-    text: el.innerText,
-  }));
-}
-
 // Runs in the new chat page: waits for the composer, pastes the prompt (and file), sends it.
 async function pasteAndSend(sel, prompt) {
   const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   const until = async (fn, ms) => { const end = Date.now() + ms; while (Date.now() < end) { const v = fn(); if (v) return v; await sleep(250); } return null; };
-  const composer = await until(() => document.querySelector(sel.composer), 30000);
+  const first = (list) => list.split(',').map((x) => x.trim()).map((x) => document.querySelector(x)).find(Boolean) || null;
+  const composer = await until(() => first(sel.composer), 30000);
   if (!composer) return { error: 'composer not found' };
   await sleep(800); // the editor wires its handlers after it appears
   composer.focus();
@@ -44,7 +35,7 @@ async function pasteAndSend(sel, prompt) {
   }
   if (!content().trim()) return { error: 'could not enter the text into the composer' };
   const send = await until(() => {
-    const b = document.querySelector(sel.send);
+    const b = first(sel.send);
     return b && !b.disabled && b.getAttribute('aria-disabled') !== 'true' ? b : null;
   }, prompt.file ? 90000 : 20000);
   if (!send) return { error: 'the send button never became ready' };
@@ -55,9 +46,16 @@ async function pasteAndSend(sel, prompt) {
 async function readTranscript(tab) {
   const provider = providerFor(tab.url);
   if (!provider) throw new Error('This tab is not a ChatGPT or Claude chat.');
-  const [r] = await api.scripting.executeScript({ target: { tabId: tab.id }, func: extractTurns, args: [provider.selectors] });
-  const turns = normalizeTurns(r?.result);
-  if (!turns.length) throw new Error('No messages found in this chat.');
+  await api.scripting.executeScript({ target: { tabId: tab.id }, files: ['src/page/extract.js'] });
+  const [r] = await api.scripting.executeScript({
+    target: { tabId: tab.id }, args: [provider.selectors], func: (sel) => globalThis.__aishellExtract(sel),
+  });
+  const found = r?.result ?? { turns: [], probe: { turns: 0, anchors: 0 } };
+  const turns = normalizeTurns(found.turns);
+  if (!turns.length) {
+    const p = found.probe || {};
+    throw new Error(`No messages found in this chat (turn markers: ${p.turns ?? '?'}, own-message markers: ${p.anchors ?? '?'}). The page layout may have changed.`);
+  }
   return { provider, turns };
 }
 
