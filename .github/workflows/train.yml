@@ -1,0 +1,29 @@
+name: Train
+
+# The merge train: the only way into main. Specification: CONTRIBUTING.md, "The merge train".
+# Wakes on a finished Smoke or CI run, on a `/merge` comment, and every 30 minutes as a fallback.
+on:
+  workflow_run:
+    workflows: [Smoke, CI]
+    types: [completed]
+  issue_comment:
+    types: [created]
+  schedule:
+    - cron: '*/30 * * * *'
+  workflow_dispatch: {}
+
+permissions:
+  actions: write
+  contents: write
+  issues: write
+  pull-requests: write
+  statuses: write
+
+jobs:
+  train:
+    uses: Hawkynt/RepositoryTemplate/.github/workflows/merge-train.yml@v1
+    secrets: inherit
+    with:
+      gate-workflow: smoke.yml
+      full-workflow: ci.yml
+      nightly-workflow: nightly.yml

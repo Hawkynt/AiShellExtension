@@ -1,0 +1,9 @@
+dist/
+node_modules/
+__pycache__/
+*.pyc
+# signing keys never go into the repository (the CRX fixture's throwaway test key is the one exception)
+*.pem
+!tests/fixtures/crx/key.pem
+.web-extension-id
+web-ext-artifacts/

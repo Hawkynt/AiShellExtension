@@ -1,0 +1,173 @@
+# AiShellExtension
+
+[![License](https://img.shields.io/github/license/Hawkynt/AiShellExtension)](https://github.com/Hawkynt/AiShellExtension/blob/main/LICENSE)
+[![Language](https://img.shields.io/github/languages/top/Hawkynt/AiShellExtension?color=8957D5)](https://github.com/Hawkynt/AiShellExtension)
+
+[![CI](https://github.com/Hawkynt/AiShellExtension/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/Hawkynt/AiShellExtension/actions/workflows/ci.yml)
+![Last Commit](https://img.shields.io/github/last-commit/Hawkynt/AiShellExtension?branch=main)
+![Activity](https://img.shields.io/github/commit-activity/m/Hawkynt/AiShellExtension)
+
+[![Stars](https://img.shields.io/github/stars/Hawkynt/AiShellExtension?color=FFD700)](https://github.com/Hawkynt/AiShellExtension/stargazers)
+[![Forks](https://img.shields.io/github/forks/Hawkynt/AiShellExtension?color=008080)](https://github.com/Hawkynt/AiShellExtension/network/members)
+[![Issues](https://img.shields.io/github/issues/Hawkynt/AiShellExtension)](https://github.com/Hawkynt/AiShellExtension/issues)
+![Code Size](https://img.shields.io/github/languages/code-size/Hawkynt/AiShellExtension?color=4CAF50)
+![Repo Size](https://img.shields.io/github/repo-size/Hawkynt/AiShellExtension?color=FF9800)
+
+[![Release](https://img.shields.io/github/v/release/Hawkynt/AiShellExtension)](https://github.com/Hawkynt/AiShellExtension/releases/latest)
+[![Nightly](https://img.shields.io/github/v/release/Hawkynt/AiShellExtension?include_prereleases&sort=date&filter=nightly-*&label=nightly&color=FF9800)](https://github.com/Hawkynt/AiShellExtension/releases)
+[![Downloads](https://img.shields.io/github/downloads/Hawkynt/AiShellExtension/total)](https://github.com/Hawkynt/AiShellExtension/releases)
+
+> A browser extension for Vivaldi, Chrome, Edge, Brave and Firefox that lets your local AI agent steer
+> your own browser — visibly, and only while you switch the port on — lets you ask an AI to do things
+> in the browser from inside the browser, and turns a temporary ChatGPT or Claude chat into a
+> permanent one with one click.
+
+![The toolbar menu](screenshots/popup.png)
+
+## 🧭 Vision
+
+Your browser is where your sessions, logins and tabs already are, so it is the natural place for an AI
+assistant to help — but only on your terms. AI Shell makes the browser a shell an agent can work in:
+every step it takes is shown in the page, the connection exists only while you allow it, and nothing
+leaves your machine except what the agent itself sends to its model. The same extension rescues the
+conversations you started in a temporary chat and then decided to keep.
+
+## ✨ Features
+
+- **AI shell port** — one switch in the toolbar menu decides whether a local agent can reach this
+  browser. Off by default; the badge shows `ON` while connected.
+- **Visible steering** — agents open, navigate, inspect, click, fill, type, select, press keys, scroll,
+  wait, read text, evaluate scripts and take screenshots; each step is listed in an on-page log and the
+  touched element is outlined.
+- **Ask AI from the browser** — type a request in the *Ask AI* window; your local agent (Claude Code by
+  default, any command you like) carries it out in the current tab while you watch.
+- **MCP server** — `aishell mcp` gives Claude Code or any MCP client a `browser_*` tool per command.
+- **Make a temporary chat permanent** — reads the transcript of a ChatGPT *Temporary Chat* or a Claude
+  *incognito* chat and starts a normal chat seeded with it (long transcripts go in as
+  `conversation.md`).
+- **Save chat as Markdown** — any ChatGPT or Claude chat, one file.
+- **One code base, every browser** — Manifest V3 for Chromium-based browsers and Firefox; CI builds a
+  signed CRX, a ZIP and an XPI.
+
+## 📦 Installation
+
+Download from the [releases](https://github.com/Hawkynt/AiShellExtension/releases) (or the latest
+nightly):
+
+| Browser | File | How |
+|---|---|---|
+| Vivaldi, Chrome, Edge, Brave | `aishell-chromium-<v>.zip` | Unzip, open `vivaldi://extensions` (or `chrome://extensions`), switch on *Developer mode*, *Load unpacked*, pick the folder. |
+| Vivaldi, Chrome, Edge, Brave | `aishell-chromium-<v>.crx` | With *Developer mode* on, drag the file onto the extensions page. Windows and macOS builds of Chrome accept off-store CRX files only through enterprise policy; use the ZIP there. |
+| Firefox | `aishell-firefox-<v>.xpi` | Signed builds: open the file in Firefox. Unsigned builds: `about:debugging` → *This Firefox* → *Load Temporary Add-on*, or Firefox Developer Edition/Nightly with `xpinstall.signatures.required` off. Firefox 128 or newer. |
+
+For agent features you also need the bridge, `aishell-bridge-<v>.py` (Python 3.9+, no packages).
+The chat handoff needs neither the bridge nor the port.
+
+## 🚀 Quick start
+
+Make a temporary chat permanent: open the temporary ChatGPT or Claude chat, click the AI Shell icon,
+choose **Make this chat permanent**. A new tab opens with a normal chat that has the transcript as its
+first message.
+
+Let an agent steer the browser:
+
+```bash
+python3 aishell.py serve                    # 1. start the bridge
+# 2. click the AI Shell icon and switch "AI shell port" on
+python3 aishell.py send '{"cmd":"navigate","url":"https://example.org"}'
+python3 aishell.py send '{"cmd":"inspect"}'
+python3 aishell.py shot page.png
+```
+
+Give Claude Code the browser as tools (it starts its own bridge when none is running):
+
+```bash
+claude mcp add aishell -- python3 /path/to/aishell.py mcp
+```
+
+Ask from inside the browser: with the bridge running and the port on, choose **Ask AI to do something
+here…** and type, for example, *"summarize this page and open the first link about pricing"*.
+
+## 🖼️ Screenshots
+
+| Toolbar menu | Ask AI window |
+|---|---|
+| ![The toolbar menu](screenshots/popup.png) | ![The Ask AI window](screenshots/ask.png) |
+
+## ⚙️ Configuration
+
+| Setting | Where | Default |
+|---|---|---|
+| Port on/off | toolbar menu | off |
+| Bridge port | toolbar menu (footer) and `aishell.py --port` / `AISHELL_PORT` | `8765` |
+| Agent for *Ask AI* | `AISHELL_AGENT` environment variable of `aishell.py serve`: a shell command that reads the request on stdin and writes its answer to stdout | `claude -p` with only the aishell MCP tools allowed |
+
+Commands (`{"cmd": …}`) and their arguments are listed in [docs/SPEC.md §5](docs/SPEC.md); every
+command takes `tab` (`"active"`, `"agent"` or a tab id) and `say` (the step-log text).
+
+## 🛡️ Security
+
+- The extension connects to nothing until you switch the port on, and stops at once when you switch it
+  off.
+- The bridge listens on `127.0.0.1` only and requires an `X-AiShell` header; it never answers a CORS
+  preflight, so no web page can send it commands.
+- Agents run as you and can do in the browser what you can. Switch the port on for the task, off
+  afterwards. The default *Ask AI* agent is told never to enter passwords or payment details and to
+  stop before purchases, deletions or messages to other people.
+
+## 🏗️ Architecture
+
+```
+agent (CLI · MCP client · Ask AI job)
+        │  HTTP POST /cmd                       ┌──────────── browser ────────────┐
+        ▼                                       │                                  │
+  aishell.py bridge  ◄── long-poll GET /next ── │ background (port loop, executor) │
+  127.0.0.1:8765     ── command / result ─────► │   │ tabs API     │ inject        │
+                                                │   ▼              ▼               │
+                                                │ tabs        page agent + step log│
+                                                └──────────────────────────────────┘
+```
+
+The extension's domain (`extension/src/domain`: commands, providers, transcripts) is pure and tested
+under Node; the background, page agent and UI are thin adapters around it. The full specification is
+[docs/SPEC.md](docs/SPEC.md).
+
+## ⚠️ Limitations
+
+- ChatGPT and Claude publish no interface for their pages; the handoff relies on selectors that can
+  break when they change their markup. It then says "No messages found" or "composer not found"
+  instead of doing something wrong — use *Save chat as Markdown* meanwhile, and please open an issue.
+- Temporary chats are recognized by URL (`temporary-chat=true`, `incognito`); the menu item stays
+  usable on any chat, it then simply copies the chat.
+- Browser pages (`vivaldi://`, `chrome://`, `about:`) and extension stores cannot be scripted.
+- `eval` runs under the page's Content Security Policy and fails on pages that forbid it.
+
+## 🛠️ Building
+
+```bash
+npm test                 # node:test + Python unittest, no dependencies to install
+node tools/build.mjs     # dist/: unpacked builds, CRX, ZIP, XPI, bridge
+```
+
+See [CONTRIBUTING.md](CONTRIBUTING.md) for signing keys, CI and the merge train.
+
+## 🤝 Contributing
+
+Specification first ([docs/SPEC.md](docs/SPEC.md)), then a failing test, then the code. Pull requests
+go through the merge train; [AGENTS.md](AGENTS.md) has the rules.
+
+## 🆘 Getting Help
+
+Open an [issue](https://github.com/Hawkynt/AiShellExtension/issues) with the browser and version, the
+site, and what the step log or the menu showed.
+
+## ❤️ Support
+
+If this project saves you time or money, consider supporting its development:
+
+[![GitHub Sponsors](https://img.shields.io/badge/GitHub-Sponsor-EA4AAA?logo=githubsponsors)](https://github.com/sponsors/Hawkynt)
+[![PayPal](https://img.shields.io/badge/PayPal-Donate-00457C?logo=paypal)](https://www.paypal.me/hawkynt)
+
+## 📜 License
+
+Licensed under LGPL-3.0-or-later — see [LICENSE](LICENSE).

@@ -1,0 +1,66 @@
+name: Build artifacts
+
+# Shared build block. Called by release.yml (manual dispatch) and nightly.yml (after the train
+# lands). The single place that turns a commit into shippable files, so release and nightly never
+# diverge: the Chromium CRX and ZIP, the Firefox XPI and the bridge, uploaded together as `app-artifacts`.
+#
+# Secrets (all optional):
+#   CRX_PRIVATE_KEY                PEM of the CRX signing key; keeps the Chromium extension id stable.
+#                                  Without it every build gets a throwaway key and a new id.
+#   AMO_JWT_ISSUER / AMO_JWT_SECRET  addons.mozilla.org API credentials; signs the XPI (unlisted) so
+#                                  release Firefox installs it. Without them the XPI is unsigned.
+on:
+  workflow_call:
+    inputs:
+      ref:
+        description: Git ref/SHA to build (defaults to caller ref)
+        type: string
+        required: false
+        default: ""
+
+permissions:
+  contents: read
+
+env:
+  FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: 'true'
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.ref || github.ref }}
+          fetch-depth: 0                           # stamp-version counts commits
+      - name: Stamp the version (package.json, X.Y.Z+commits)
+        uses: Hawkynt/RepositoryTemplate/stamp-version@v1
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Build CRX, ZIP, XPI and the bridge
+        env:
+          CRX_PRIVATE_KEY: ${{ secrets.CRX_PRIVATE_KEY }}
+        run: node tools/build.mjs
+      - name: Sign the XPI through addons.mozilla.org (unlisted)
+        env:
+          AMO_JWT_ISSUER: ${{ secrets.AMO_JWT_ISSUER }}
+          AMO_JWT_SECRET: ${{ secrets.AMO_JWT_SECRET }}
+        run: |
+          if [ -z "$AMO_JWT_ISSUER" ] || [ -z "$AMO_JWT_SECRET" ]; then
+            echo "::notice::no AMO credentials: the Firefox XPI stays unsigned"
+            exit 0
+          fi
+          npx --yes web-ext@8 sign --source-dir dist/firefox --channel unlisted \
+            --api-key "$AMO_JWT_ISSUER" --api-secret "$AMO_JWT_SECRET" --artifacts-dir signed
+          xpi=$(ls dist/aishell-firefox-*.xpi)
+          mv signed/*.xpi "$xpi"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: app-artifacts
+          path: |
+            dist/*.crx
+            dist/*.zip
+            dist/*.xpi
+            dist/*.py
+          if-no-files-found: error

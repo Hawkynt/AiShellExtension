@@ -1,0 +1,73 @@
+name: CI
+
+# The full battery. It does NOT run on a pull request or on a push to main: the merge train
+# (train.yml) dispatches it on the `merge-train` branch, once for a whole batch of pull requests that
+# each passed smoke.yml, and merges the batch when it is green. `workflow_call` stays, because
+# release.yml runs this as its own first gate. See CONTRIBUTING.md, "The merge train".
+#
+# The tests on every OS (the bridge must run wherever the owner's browser runs), Mozilla's web-ext
+# linter over the Firefox build, and the README convention.
+on:
+  workflow_call: {}
+  workflow_dispatch: {}
+
+# It runs the code of every pull request in the batch, a fork's included: read-only, no secrets.
+permissions:
+  contents: read
+
+env:
+  FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: 'true'
+
+jobs:
+  test:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: node --test "tests/*.test.mjs"
+      - run: python -m unittest discover -s tests -v
+
+  lint:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: node tools/build.mjs
+      - name: Mozilla's add-on linter over the Firefox build
+        run: npx --yes web-ext@8 lint --source-dir dist/firefox --self-hosted
+
+  readme:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: Hawkynt/RepositoryTemplate/repo-readme@v1
+        with:
+          gui: true
+
+  wake-train:
+    needs: [test, lint, readme]
+    if: ${{ always() && github.event_name == 'workflow_dispatch' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: write
+    steps:
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          BRANCH: ${{ github.event.repository.default_branch }}
+        run: gh workflow run train.yml --repo "$REPO" --ref "$BRANCH" || echo "::notice::train.yml not dispatched"

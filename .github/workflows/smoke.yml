@@ -1,0 +1,56 @@
+name: Smoke
+
+# The reduced battery, on every push to a working branch: the unit tests (extension domain, packaging,
+# bridge), a build of every artifact and the README convention. A green run on a pull request's head is
+# what lets it board the merge train, which runs the full battery (ci.yml) once per batch.
+#
+# A fork's push does not reach this repository, so a pull request from a fork runs it through the
+# pull_request event instead; for a branch of this repo that event's job is skipped, the push already
+# ran it. Never on main or merge-train: those take changes only from the train.
+on:
+  push:
+    branches-ignore: [main, master, merge-train]
+  pull_request:
+    branches: [main]
+  workflow_dispatch: {}
+
+permissions:
+  contents: read
+
+env:
+  FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: 'true'
+
+jobs:
+  smoke:
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name != github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: npm test
+      - run: node tools/build.mjs
+      - uses: Hawkynt/RepositoryTemplate/repo-readme@v1
+        with:
+          gui: true
+
+  # A run started with GITHUB_TOKEN fires no workflow_run event, and the train's schedule is
+  # best-effort: wake the train when the run is done. See CONTRIBUTING.md, "The merge train".
+  wake-train:
+    needs: [smoke]
+    if: ${{ always() && github.event_name == 'workflow_dispatch' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: write
+    steps:
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          BRANCH: ${{ github.event.repository.default_branch }}
+        run: gh workflow run train.yml --repo "$REPO" --ref "$BRANCH" || echo "::notice::train.yml not dispatched"
