@@ -1,0 +1,34 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>AI Shell</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body class="popup">
+  <div class="head"><img src="../../icons/icon-32.png" alt="">AI Shell</div>
+  <button class="item" id="port" role="switch">
+    <span class="icon">🔌</span>
+    <span class="grow">AI shell port<span class="hint" id="port-hint">Off — no agent can reach this browser</span></span>
+    <span class="switch"></span>
+  </button>
+  <button class="item" id="ask">
+    <span class="icon">💬</span>
+    <span class="grow">Ask AI to do something here…<span class="hint">Runs your local agent through the port</span></span>
+  </button>
+  <hr>
+  <button class="item" id="permanent" disabled>
+    <span class="icon">📌</span>
+    <span class="grow">Make this chat permanent<span class="hint" id="chat-hint">Open a ChatGPT or Claude chat</span></span>
+  </button>
+  <button class="item" id="save" disabled>
+    <span class="icon">⬇️</span>
+    <span class="grow">Save chat as Markdown</span>
+  </button>
+  <div class="status" id="status"></div>
+  <hr>
+  <div class="foot"><span class="dot" id="dot"></span><span id="bridge">Bridge</span><span class="grow" style="flex:1"></span>
+    <label>port <input id="bridge-port" type="number" min="1" max="65535"></label></div>
+  <script type="module" src="popup.js"></script>
+</body>
+</html>

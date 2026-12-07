@@ -1,0 +1,50 @@
+// Background entry: wires the port, the popup's menu actions and the keep-alive alarm.
+import { api, settings } from './platform.js';
+import { ensureLoop, stopLoop, setBadge } from './port.js';
+import { makePermanent, saveMarkdown } from './handoff.js';
+
+async function report(tabId, error) {
+  try {
+    await api.scripting.executeScript({ target: { tabId }, args: [`AI Shell: ${error}`], func: (m) => alert(m) });
+  } catch { /* restricted page */ }
+}
+
+const actions = {
+  async state() {
+    const s = await settings();
+    const { bridgeState = 'off' } = await api.storage.session.get('bridgeState');
+    return { ...s, bridgeState: s.portEnabled ? bridgeState : 'off' };
+  },
+  async setPort({ on }) {
+    await api.storage.local.set({ portEnabled: !!on });
+    if (on) { await setBadge('waiting'); ensureLoop(); } else { stopLoop(); await setBadge('off'); }
+    return { ok: true };
+  },
+  async setBridgePort({ port }) {
+    const n = Number(port);
+    if (!Number.isInteger(n) || n < 1 || n > 65535) return { error: 'invalid port' };
+    await api.storage.local.set({ bridgePort: n });
+    stopLoop();
+    setTimeout(ensureLoop, 100);
+    return { ok: true };
+  },
+  async makePermanent({ tabId }) {
+    try { return await makePermanent(tabId); } catch (e) { await report(tabId, e.message); return { error: e.message }; }
+  },
+  async saveMarkdown({ tabId }) {
+    try { return await saveMarkdown(tabId); } catch (e) { await report(tabId, e.message); return { error: e.message }; }
+  },
+};
+
+api.runtime.onMessage.addListener((msg, sender, sendResponse) => {
+  const fn = msg && sender.id === api.runtime.id && Object.hasOwn(actions, msg.type) ? actions[msg.type] : null;
+  if (!fn) return false;
+  fn(msg).then(sendResponse, (e) => sendResponse({ error: String(e) }));
+  return true;
+});
+
+api.alarms.create('aishell-keepalive', { periodInMinutes: 0.5 });
+api.alarms.onAlarm.addListener((a) => { if (a.name === 'aishell-keepalive') ensureLoop(); });
+api.runtime.onStartup.addListener(ensureLoop);
+api.runtime.onInstalled.addListener(ensureLoop);
+ensureLoop();

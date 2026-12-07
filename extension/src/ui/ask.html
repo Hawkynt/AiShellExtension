@@ -1,0 +1,19 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Ask AI — AI Shell</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body class="ask">
+  <header><strong>Ask AI to do something in the browser</strong><span class="hint" id="context"></span></header>
+  <div class="banner" id="closed" hidden>The port is off, so the agent cannot act in the browser.<button id="open-port">Switch it on</button></div>
+  <main id="log"></main>
+  <form id="form">
+    <textarea id="prompt" placeholder="e.g. find the cheapest flight on this page and open it" required></textarea>
+    <button type="submit" id="go">Ask</button>
+    <button type="button" class="secondary" id="stop" hidden>Stop</button>
+  </form>
+  <script type="module" src="ask.js"></script>
+</body>
+</html>
