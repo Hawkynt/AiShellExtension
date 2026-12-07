@@ -1,0 +1,60 @@
+// The command vocabulary agents use to steer the browser (spec §5). Pure data and checks, no browser API.
+// bridge/aishell.py carries the same table for its MCP tools; tests/test_aishell.py keeps the two equal.
+
+const ELEMENT = {
+  selector: 'string',
+  text: 'string',
+  timeout: 'number',
+};
+
+const command = (doc, args = {}, required = [], anyOf = []) => ({ doc, args, required, anyOf });
+const onElement = (doc, args = {}, required = [], need = true) =>
+  command(doc, { ...ELEMENT, ...args }, required, need ? ['selector', 'text'] : []);
+
+export const COMMANDS = {
+  tabs: command('List the tabs of the current window.'),
+  open: command('Open a URL in a new tab; it becomes the agent tab.', { url: 'string' }, ['url']),
+  navigate: command('Load a URL in the target tab and wait until it has loaded.', { url: 'string' }, ['url']),
+  activate: command('Focus the target tab.'),
+  back: command('Go back in the target tab\'s history.'),
+  forward: command('Go forward in the target tab\'s history.'),
+  reload: command('Reload the target tab.'),
+  close: command('Close the target tab.'),
+  screenshot: command('Screenshot (PNG) of the visible part of the target tab.'),
+  inspect: command('Summary of the page: fields, buttons, links, headings and visible text.', { chars: 'number' }),
+  text: command('Inner text of an element (CSS selector) or of the whole page.', { selector: 'string' }),
+  click: onElement('Click an element found by CSS selector or by its exact visible text.'),
+  fill: onElement('Replace the value of an input or textarea.', { value: 'string' }, ['value']),
+  type: onElement('Type into a rich-text editor (contenteditable).', { value: 'string', clear: 'boolean' }, ['value']),
+  select: onElement('Pick a <select> option by value or visible text.', { value: 'string' }, ['value']),
+  press: onElement('Press a key (Enter, Escape, Tab, ArrowDown, …) on an element or the focused one.', { key: 'string' }, ['key'], false),
+  scroll: onElement('Scroll an element into view, or the page by y pixels.', { y: 'number' }, [], false),
+  wait: command('Wait for an element to appear, or for ms milliseconds.', { ...ELEMENT, ms: 'number' }, [], ['selector', 'text', 'ms']),
+  eval: command('Evaluate a JavaScript expression in the page and return its JSON value (subject to the page\'s CSP).', { code: 'string' }, ['code']),
+};
+
+const MAIN_ARG = ['url', 'selector', 'text', 'key', 'code'];
+
+/** Returns null for a valid command, else the reason it is refused. */
+export function validate(cmd) {
+  const spec = cmd && Object.hasOwn(COMMANDS, cmd.cmd) ? COMMANDS[cmd.cmd] : null;
+  if (!spec) return `unknown command ${cmd?.cmd}`;
+  const name = cmd.cmd;
+  for (const r of spec.required) if (cmd[r] === undefined) return `${name} needs ${r}`;
+  if (spec.anyOf.length && !spec.anyOf.some((k) => cmd[k] !== undefined)) return `${name} needs one of ${spec.anyOf.join(', ')}`;
+  for (const [k, type] of Object.entries(spec.args)) {
+    if (cmd[k] !== undefined && typeof cmd[k] !== type) return `${name}: ${k} must be a ${type}`;
+  }
+  if (cmd.tab !== undefined && !(cmd.tab === 'active' || cmd.tab === 'agent' || Number.isInteger(cmd.tab))) {
+    return `${name}: tab must be "active", "agent" or a tab id`;
+  }
+  if (cmd.say !== undefined && typeof cmd.say !== 'string') return `${name}: say must be a string`;
+  return null;
+}
+
+/** The step-log line for a command. */
+export function describe(cmd) {
+  if (cmd.say) return cmd.say;
+  const main = MAIN_ARG.map((k) => cmd[k]).find((v) => typeof v === 'string');
+  return main ? `${cmd.cmd} ${main.length > 80 ? `${main.slice(0, 77)}…` : main}` : cmd.cmd;
+}
