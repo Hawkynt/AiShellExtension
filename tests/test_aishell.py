@@ -203,7 +203,7 @@ class SharedTableTests(unittest.TestCase):
         root = Path(__file__).resolve().parent.parent
         js = subprocess.run(["node", "--input-type=module", "-e",
                              "import { COMMANDS } from './extension/src/domain/commands.js'; console.log(JSON.stringify(COMMANDS))"],
-                            cwd=root, capture_output=True, text=True, check=True).stdout
+                            cwd=root, capture_output=True, encoding="utf-8", check=True).stdout
         self.assertEqual(json.loads(js), json.loads(json.dumps(aishell.COMMANDS)))
 
 
