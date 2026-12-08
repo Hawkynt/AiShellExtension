@@ -9,8 +9,7 @@
   const textOf = (el) => { const t = el.innerText || ''; return t.trim() ? t : (el.textContent || ''); };
   const outermost = (list) => list.filter((el) => !list.some((o) => o !== el && o.contains(el)));
   const texty = (el) => textOf(el).trim().length > 0;
-  // a restored view (restore.js) holds copies of an old chat: never read them as this chat's messages
-  const all = (root, sel) => (sel ? [...root.querySelectorAll(sel)].filter((el) => !el.closest?.('[data-aishell-restored]')) : []);
+  const all = (root, sel) => (sel ? [...root.querySelectorAll(sel)] : []);
 
   // Text of el without the excluded elements and without what sel.ignore marks (separators, labels, buttons).
   function textWithout(el, excluded, ignore) {

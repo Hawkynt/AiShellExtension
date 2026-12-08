@@ -25,7 +25,8 @@ A browser extension for Chromium-based browsers (Vivaldi, Chrome, Edge, Brave) a
 | **Chat provider** | A chat site the extension understands: ChatGPT (`chatgpt.com`, `chat.openai.com`) or Claude (`claude.ai`). |
 | **Temporary chat** | A provider chat that the provider does not keep: ChatGPT's *Temporary Chat* (`temporary-chat=true` in the URL), Claude's *incognito* chat (`incognito` in the URL). |
 | **Transcript** | The ordered list of turns `{ role: "user" \| "assistant", text }` read from a chat page. |
-| **Handoff** | Making a temporary chat permanent: a new, normal chat on the same provider, seeded with the transcript. |
+| **Handoff** | Making a temporary chat permanent: a new, normal chat on the same provider in which the old one is replayed. |
+| **Replay step** | One exchange of the old chat — question, its files, the answer's text, code and pictures — sent as one message the provider answers by reproducing the old answer. |
 | **Ask job** | A request typed into the extension's *Ask AI* window, run by the bridge through the configured agent command. |
 
 ## 3. The port
@@ -92,7 +93,6 @@ option or menu item). Commands that need an element wait up to `timeout` ms (def
 | `inspect` | `chars` (1500) | `value: { url, title, fields, buttons, links, headings, text }` |
 | `outline` | `selector`?, `depth` (12), `limit` (400) | `value`: the element tree under the selector (default `main`, else `body`) without any text — tag, id, class, `data-*`/`role`/`aria-label` attributes, text length; `truncated` when `limit` elements were reached |
 | `text` | `selector`? | `value`: inner text of the element or the page |
-| `restored` | — | `value`: the target tab's restored-view state (§8): storage key, whether an entry is stored and its size, whether the content script answers and what it last did, and the outcome of the last handoff |
 | `click` | element | clicks it |
 | `fill` | element, `value` | replaces an input's / textarea's value the way a framework notices |
 | `type` | element, `value`, `clear`? | types into a rich-text editor (contenteditable) |
@@ -133,64 +133,53 @@ as JSON text. A result carrying `error` is returned with `isError: true`.
 
 ## 8. Handoff (temporary → permanent)
 
+No provider lets a conversation be imported or past answers be injected; only what the provider itself
+writes in a chat is stored and shows on every device. The handoff therefore **replays** the old chat in
+a new one: it asks the provider to reproduce each old answer itself, so the new chat holds the
+conversation as the provider's own replies — rendered, with charts redrawn by running their code.
+
 - The popup's *Make this chat permanent* is enabled when the active tab belongs to a chat provider;
   the popup says whether it recognized the chat as temporary (by URL, §2). It stays enabled for a chat
   not recognized as temporary, because the providers may change their URLs and copying a permanent
   chat into a new one does no harm.
-- **When** chosen, **then** the extension reads the transcript from the page, opens the provider's new
-  chat page in the same tab's position as a new tab, waits for its composer, pastes the **handoff
-  prompt**, and sends it. The temporary chat tab stays open.
-- The handoff prompt is: a short instruction that the following is an earlier conversation to be
-  continued, then the transcript as Markdown (`## User` / `## Assistant` sections), then an instruction
-  to answer only with a one-line acknowledgement.
-- A transcript longer than 12 000 characters is pasted as a file `conversation.md` (with only the
-  instruction as text) instead of inline, since both providers accept pasted files.
-- **Rich handoff (ChatGPT).** When the tab is a ChatGPT chat whose URL carries the conversation id
-  (`/c/<id>`), the transcript is not read from the screen but from ChatGPT's own conversation data, the
-  data its page loads, through the owner's signed-in session and inside the browser only:
+- **When** chosen, **then** the extension reads the old chat, opens the provider's new chat page as a
+  new tab next to it, and sends one **replay message** per **replay step**, each after the provider has
+  finished answering the previous one. The temporary chat tab stays open and is never reloaded.
+- A **replay step** is one exchange of the old chat: the owner's question, the files the owner attached
+  to it, and what the provider answered — its text, the code it ran, and the pictures that code did not
+  draw. A question without an answer (the last one, say) is a step without an answer.
+- The **replay message** of a step is the question's text, then a separator and the instruction
+  (`Restoring an earlier conversation, step <n> of <m>.`) to reproduce the attached `answer-<n>.md`
+  exactly, with its formatting, adding nothing; when the step has code, first to run the attached
+  `code-<n>.py` with the code tool so its charts and files appear again; when it has pictures, to show
+  the attached pictures where the answer refers to them. Attached are the question's own files (under
+  their original names, so code finds them), `answer-<n>.md`, `code-<n>.py` and the pictures. A step
+  without an answer sends the question alone. At most 9 files go in directly (the question's files,
+  the answer, the code, then pictures); the rest go into `more-files.zip`.
+- The new chat's composer is waited for (30 s); after each send the reply is waited for until the
+  provider's stop control has been absent for 2 s and a new answer exists (at most 5 min a step).
+  Progress shows as `<n>/<m>` on the toolbar badge. When a step fails (composer, send, upload or reply
+  timeout), the replay stops there with a notice naming the step and the reason; the steps sent so far
+  stay. The background keeps itself alive while a replay runs.
+- **Reading the old chat (ChatGPT).** When the tab is a ChatGPT chat whose URL carries the conversation
+  id (`/c/<id>`), the steps come from ChatGPT's own conversation data, the data its page loads, through
+  the owner's signed-in session and inside the browser only:
   - the session token comes from `/api/auth/session`; the conversation from
     `/backend-api/conversation/<id>`; a file from `/backend-api/files/download/<file id>` (uploads,
     image pointers) or `/backend-api/conversation/<id>/interpreter/download?message_id=…&sandbox_path=…`
     (files code interpreter wrote), each answering a signed `download_url` that is then fetched;
-  - the turns are the current branch, from `current_node` up its parents; tool calls, hidden and
-    reasoning messages, thinking preambles, file-search results and empty replies are skipped, tool
-    messages carrying images are kept as assistant turns; consecutive turns of one role are merged;
-  - every image (uploaded, generated, code output) and every file (uploaded, generated) becomes an
-    **asset** with a unique file name, and its place in the text a marker: `[image: <name>]`,
-    `[attached file: <name>]`, `[generated file: <name>]`;
-  - the assets are pasted with the handoff prompt. At most 9 files go in directly (images first,
-    then in order of appearance, with `conversation.md` when the transcript is long counting as one);
-    the rest go into `more-files.zip`. An asset that cannot be downloaded or is larger than 25 MB is
-    marked `[file not available: <name>]` and named in the closing notice;
-  - when the conversation data cannot be read (not signed in, team workspace, changed interface),
-    the screen transcript is handed off instead and the owner is told why images and files are
-    missing.
-  The new chat still starts with a single message of the owner's: no provider lets past answers be
-  replayed as its own.
-- **Restored view.** Before the handoff the extension takes a **snapshot** of the old chat as rendered:
-  the conversation list (for ChatGPT the parent of its `[data-virtualized-turn]` items, otherwise the
-  container found as for the transcript) is copied as HTML with
-  - every image replaced by a `data:` copy of what it showed (fetched in the old tab), every canvas by
-    an image of it, `srcset`, ids and `contenteditable` removed, icon-only buttons (no text, no image)
-    removed and the remaining buttons disabled;
-  - when the snapshot cannot be taken, the handoff goes on without it.
-  The snapshot, the title and the fetched files are kept in `storage.local` (`unlimitedStorage`) as
-  `pending:<new tab id>` before the handoff message is sent. As soon as that tab shows a chat with an
-  id (`/c/<id>` for ChatGPT, `/chat/<id>` for Claude), the entry moves to
-  `history:<provider>:<chat id>` — claimed by the tab's content script, or by the background after
-  the send, whichever comes first; the browser may stop the background in between. A pending entry is
-  dropped when its tab closes. The background keeps itself alive while a handoff runs.
-  Whenever a chat with such an entry is shown, a content script on the provider's site inserts the
-  **restored view** as the first item of the conversation list: a header (`Earlier conversation,
-  restored from a temporary chat on <date> — shown only in this browser by AI Shell`, with
-  *Hide*/*Show*), the snapshot laid out as the list's own items (`display: contents`), and a file
-  bar with the files as downloads. Elements of the snapshot whose text is exactly a file's name
-  download that file when clicked. If the page removes the view it is inserted again. It follows the
-  site's client-side navigation.
-  The popup offers *Forget the restored view* on a chat that has one.
-- *Save chat as Markdown* downloads the transcript (`<provider>-<yyyy-mm-dd-hhmm>.md`); it works on any
-  chat of a provider, temporary or not.
-- The transcript is read in two ways, the first that finds turns wins:
+  - the messages are the current branch, from `current_node` up its parents; hidden, system and
+    reasoning messages, thinking preambles, file-search results, file contents read for the model and
+    empty replies are skipped. A step starts at each of the owner's messages; code sent to the Python
+    tool (recipient containing `python`) is the step's code, in order; pictures from tool messages
+    (image generation) and from code output without any code in the step are its pictures; the
+    answer's text keeps `sandbox:` links as they are, because running the code recreates those files;
+  - a file that cannot be downloaded or is larger than 25 MB is left out and named in the replay
+    message of its step and in the closing notice;
+  - when the conversation data cannot be read (not signed in, team workspace, changed interface), the
+    steps come from the screen transcript (text only) and the owner is told why files are missing.
+- **Reading the old chat (screen).** For other providers, and as the fallback, the transcript is read
+  from the page in two ways, the first that finds turns wins:
   1. **turn selector** — the provider's selector for whole turns, the role from an attribute or from
      matching the user selector;
   2. **structure** — the provider's *user anchors* (selectors that only mark the owner's messages)
@@ -200,9 +189,15 @@ as JSON text. A result carrying `error` is returned with `isError: true`.
      turn; any other child is an assistant turn. Children that are forms, headers, footers, navigation
      or hold the composer are skipped.
   Lines that are only an accessibility label (`You said:`, `ChatGPT said:`, `Claude said:`) are
-  dropped.
+  dropped. Consecutive user turns, and consecutive assistant turns, make one step.
 - An empty transcript answers "No messages found", with the number of turn-selector and user-anchor
   matches, and opens nothing.
+- *Save chat as Markdown* downloads the transcript (`<provider>-<yyyy-mm-dd-hhmm>.md`) — for ChatGPT
+  the original text from its conversation data with markers where images and files were
+  (`[image: <name>]`, `[attached file: <name>]`, `[generated file: <name>]`), else what the screen
+  shows; it works on any chat of a provider, temporary or not.
+- Injected page scripts redefine themselves on every injection, and the page agent steps aside only for
+  a copy whose extension instance still lives, so an extension update never needs a page reload.
 - The provider page structure is not a published interface. Selectors live in one table
   (`src/domain/providers.js`) and are a hypothesis checked against the live sites; a mismatch shows up
   as an empty transcript or "composer not found", never as a silent wrong action.

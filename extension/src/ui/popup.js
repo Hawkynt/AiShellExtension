@@ -31,8 +31,8 @@ async function load() {
   if (provider) {
     const temporary = provider.isTemporary(new URL(tab.url));
     $('chat-hint').textContent = temporary
-      ? `Temporary ${provider.name} chat → new saved chat`
-      : `${provider.name} chat (not recognized as temporary) → copy into a new chat`;
+      ? `Temporary ${provider.name} chat → replayed in a new saved chat`
+      : `${provider.name} chat (not recognized as temporary) → replay in a new chat`;
   }
 
   $('port').onclick = async () => { await send({ type: 'setPort', on: !state.portEnabled }); load(); };
@@ -48,9 +48,7 @@ async function load() {
     $('status').textContent = r?.error ?? '';
     if (!r?.error) window.close();
   };
-  $('forget').hidden = demo || !tab || !(await send({ type: 'hasHistory', url: tab.url }));
-  $('forget').onclick = run('forgetHistory', 'Removing…');
-  $('permanent').onclick = run('makePermanent', 'Copying the chat…');
+  $('permanent').onclick = run('makePermanent', 'Reading the chat…');
   $('save').onclick = run('saveMarkdown', 'Reading the chat…');
 }
 

@@ -43,11 +43,10 @@ conversations you started in a temporary chat and then decided to keep.
   default, any command you like) carries it out in the current tab while you watch.
 - **MCP server** — `aishell mcp` gives Claude Code or any MCP client a `browser_*` tool per command.
 - **Make a temporary chat permanent** — reads a ChatGPT *Temporary Chat* or a Claude *incognito* chat
-  and starts a normal chat seeded with it. For ChatGPT it takes the original text and every image and
-  file — uploaded, generated, code output — from ChatGPT's own conversation data and attaches them;
-  otherwise it copies what the screen shows (long transcripts go in as `conversation.md`). The new
-  chat then shows the old one at its top as it looked — answers, code, diagrams, images, file chips —
-  restored from a snapshot by the extension, in this browser only.
+  and replays it in a normal chat, one exchange at a time: your question with its files goes in again,
+  and the AI reproduces its old answer itself — re-running the code that drew charts and wrote files.
+  The result is a real chat, rendered by the provider and the same on every device. For ChatGPT the
+  original text, code and files come from its own conversation data; otherwise from the screen.
 - **Save chat as Markdown** — any ChatGPT or Claude chat, one file.
 - **One code base, every browser** — Manifest V3 for Chromium-based browsers and Firefox; CI builds a
   signed CRX, a ZIP and an XPI.
@@ -69,8 +68,8 @@ The chat handoff needs neither the bridge nor the port.
 ## 🚀 Quick start
 
 Make a temporary chat permanent: open the temporary ChatGPT or Claude chat, click the AI Shell icon,
-choose **Make this chat permanent**. A new tab opens with a normal chat that has the transcript as its
-first message.
+choose **Make this chat permanent**. A new tab opens with a normal chat in which the old one is
+replayed; the toolbar badge counts the steps. Leave the tab open until the badge is gone.
 
 Let an agent steer the browser:
 
@@ -140,10 +139,11 @@ under Node; the background, page agent and UI are thin adapters around it. The f
 - ChatGPT and Claude publish no interface for their pages; the handoff relies on selectors that can
   break when they change their markup. It then says "No messages found" or "composer not found"
   instead of doing something wrong — use *Save chat as Markdown* meanwhile, and please open an issue.
-- The new chat starts with one message of yours carrying the old conversation; no provider lets past
-  answers be replayed as its own. The restored view above it exists only in the browser that made the
-  handoff, with AI Shell installed; other devices see the handoff message. At most 9 files go in directly, the rest in `more-files.zip`; files
-  over 25 MB are left out and named.
+- No provider lets past answers be imported, so each replayed answer follows a message of yours that
+  carries the instruction and the old answer as a file. Reproduced answers are close to, not
+  guaranteed identical with, the originals; generated pictures come back as the original files. A
+  replay costs one reply per old answer of your message quota and takes a while. At most 9 files go
+  into a message directly, the rest in `more-files.zip`; files over 25 MB are left out and named.
 - The ChatGPT conversation data is an internal, unpublished interface. When it cannot be read (team
   workspaces among others), the text on screen is copied and the menu says why images and files are
   missing.

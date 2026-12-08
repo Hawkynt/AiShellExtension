@@ -2,7 +2,7 @@
 // The fixture follows the data shapes chatgpt-exporter (MIT) documents for /backend-api/conversation/<id>.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { conversationIdFromUrl, planHandoff, markMissing } from '../extension/src/domain/chatgpt.js';
+import { conversationIdFromUrl, planHandoff, markMissing, planReplay } from '../extension/src/domain/chatgpt.js';
 import { handoffPrompt, MAX_DIRECT_FILES } from '../extension/src/domain/transcript.js';
 import { storedZip } from '../extension/src/domain/zip.js';
 import { execFileSync } from 'node:child_process';
@@ -75,6 +75,30 @@ test('without current_node the branch ends at a leaf; a broken tree gives what i
   c.mapping.u2old.children = [];
   assert.ok(planHandoff(c).turns.length >= 2);
   assert.deepEqual(planHandoff({ mapping: {} }), { turns: [], assets: [] });
+});
+
+test('the replay has one step per question, with its uploads, the answer\'s original text, its code and pictures', () => {
+  const { steps, assets } = planReplay(conversation());
+  assert.deepEqual(steps, [
+    { question: 'What is in this photo and the PDF?', uploads: ['holiday.jpg', 'report.pdf'], answer: 'A beach. The PDF is a sales report.', code: [], pictures: [] },
+    { question: 'Chart the sales and give me a CSV.', uploads: [], answer: 'Here is the chart ![chart](sandbox:/mnt/data/sales%20chart.png) and [the CSV](sandbox:/mnt/data/sales.csv).', code: ['plot()'], pictures: [] },
+    { question: 'Draw a cat.', uploads: [], answer: '', code: [], pictures: ['image.png'] },
+  ]);
+  assert.deepEqual(assets, [
+    { name: 'holiday.jpg', image: true, kind: 'file', fileId: 'file_img1' },
+    { name: 'report.pdf', image: false, kind: 'file', fileId: 'file_pdf' },
+    { name: 'image.png', image: true, kind: 'file', fileId: 'file_cat' },
+  ]);
+});
+
+test('a code chart without its code in the step becomes a picture', () => {
+  const c = conversation();
+  c.mapping.code.message.content.text = undefined;
+  c.mapping.code.message.recipient = 'all';
+  c.mapping.code.message.content = { content_type: 'text', parts: [''] };
+  const step = planReplay(c).steps[1];
+  assert.deepEqual(step.code, []);
+  assert.deepEqual(step.pictures, ['image.png']);
 });
 
 const turns = [{ role: 'user', text: 'see [image: a.png]' }, { role: 'assistant', text: 'ok' }];

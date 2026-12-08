@@ -114,3 +114,69 @@ export function markMissing(turns, names) {
   const wanted = new Set(names);
   return turns.map((t) => ({ ...t, text: t.text.replace(/\[(?:image|attached file|generated file): ([^\]\n]+)\]/g, (all, name) => (wanted.has(name) ? `[file not available: ${name}]` : all)) }));
 }
+
+const visibleText = (m) => (m.content?.content_type === 'text' || m.content?.content_type === 'multimodal_text')
+  ? (m.content.parts || []).filter((p) => typeof p === 'string').join('\n').trim() : '';
+
+/**
+ * Replay steps of the current branch (spec §8): per question its uploads, the answer's original text
+ * (sandbox links kept), the code sent to the Python tool, and pictures no code of the step drew.
+ */
+export function planReplay(conversation) {
+  const assets = new Assets();
+  const steps = [];
+  let step = null;
+  let codeImages = [];
+  const fresh = () => ({ question: '', uploads: [], answer: '', code: [], pictures: [] });
+  const answered = (s) => !!(s.answer || s.code.length || s.pictures.length || codeImages.length);
+  const close = () => {
+    if (!step) return;
+    if (!step.code.length) step.pictures.push(...codeImages.map((p) => assets.add(p.fileId, 'image.png', { image: true, kind: 'file', fileId: p.fileId })));
+    codeImages = [];
+    steps.push(step);
+    step = null;
+  };
+  const pointer = (p) => IMAGE_POINTER.exec(p)?.[1] ?? null;
+
+  for (const m of branch(conversation)) {
+    if (!m?.content) continue;
+    const role = m.author?.role;
+    const meta = m.metadata || {};
+    if (meta.is_visually_hidden_from_conversation || meta.is_thinking_preamble_message || role === 'system') continue;
+    const type = m.content.content_type;
+    if (type === 'thoughts' || type === 'reasoning_recap') continue;
+
+    if (role === 'user' && (m.recipient == null || m.recipient === 'all')) {
+      if (step && answered(step)) close();
+      if (!step) step = fresh();
+      const attachments = meta.attachments || [];
+      const text = visibleText(m);
+      if (text) step.question = step.question ? `${step.question}\n\n${text}` : text;
+      for (const part of type === 'multimodal_text' ? m.content.parts || [] : []) {
+        const id = isImagePart(part) && pointer(part.asset_pointer);
+        if (id) step.uploads.push(assets.add(id, attachments.find((a) => a.id === id)?.name || 'image.png', { image: true, kind: 'file', fileId: id }));
+      }
+      for (const a of attachments) {
+        if (a.name && !a.mime_type?.startsWith('image/')) step.uploads.push(assets.add(a.id, a.name, { image: false, kind: 'file', fileId: a.id }));
+      }
+      continue;
+    }
+    if (!step) step = fresh();
+    if (role === 'assistant' && /python/.test(m.recipient || '') && typeof m.content.text === 'string') {
+      step.code.push(m.content.text);
+    } else if (role === 'assistant' && (m.recipient == null || m.recipient === 'all')) {
+      const text = visibleText(m);
+      if (text) step.answer = step.answer ? `${step.answer}\n\n${text}` : text;
+    } else if (role === 'tool') {
+      for (const x of executionImages(m)) { const id = pointer(x.image_url); if (id) codeImages.push({ fileId: id }); }
+      if (type === 'multimodal_text') {
+        for (const part of m.content.parts || []) {
+          const id = isImagePart(part) && pointer(part.asset_pointer);
+          if (id) step.pictures.push(assets.add(id, 'image.png', { image: true, kind: 'file', fileId: id }));
+        }
+      }
+    }
+  }
+  close();
+  return { steps, assets: assets.list };
+}

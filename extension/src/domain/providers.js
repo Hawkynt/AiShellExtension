@@ -9,9 +9,7 @@ export const PROVIDERS = [
     hosts: ['chatgpt.com', 'chat.openai.com'],
     newChatUrl: 'https://chatgpt.com/',
     isTemporary: (url) => url.searchParams.get('temporary-chat') === 'true',
-    chatId: (url) => url.pathname.match(/\/c\/([\w-]+)/)?.[1] ?? null,
     selectors: {
-      threadItem: '[data-virtualized-turn]',
       turn: '[data-message-author-role]',
       roleAttr: 'data-message-author-role',
       // seen on chatgpt.com 2026-12: no role attribute on turns; the owner's messages carry class group/user-message
@@ -20,6 +18,8 @@ export const PROVIDERS = [
       // tried in this order; answers contain editable code boxes (cm-content), so the composer is named precisely first
       composer: 'div.ProseMirror[data-composer-markdown], #prompt-textarea, textarea[name="prompt-textarea"], div.ProseMirror[contenteditable="true"]',
       send: 'button[aria-label="Send"], button[data-testid="send-button"], button#composer-submit-button',
+      stop: 'button[data-testid="stop-button"], button[aria-label="Stop streaming"], button[aria-label="Stop"]',
+      answer: '[data-message-author-role="assistant"], [data-conversation-role="assistant"]',
     },
   },
   {
@@ -28,7 +28,6 @@ export const PROVIDERS = [
     hosts: ['claude.ai'],
     newChatUrl: 'https://claude.ai/new',
     isTemporary: (url) => url.searchParams.has('incognito'),
-    chatId: (url) => url.pathname.match(/\/chat\/([\w-]+)/)?.[1] ?? null,
     selectors: {
       turn: '[data-testid="user-message"], .font-claude-response, .font-claude-message',
       userTurn: '[data-testid="user-message"]',
@@ -36,6 +35,8 @@ export const PROVIDERS = [
       ignore: '[role="separator"], .sr-only, button',
       composer: 'div.ProseMirror[contenteditable="true"], [data-testid="chat-input"] [contenteditable="true"]',
       send: 'button[aria-label="Send message"], button[aria-label="Send Message"]',
+      stop: 'button[aria-label="Stop response"], button[aria-label="Stop Response"]',
+      answer: '.font-claude-response, .font-claude-message',
     },
   },
 ];
@@ -48,12 +49,3 @@ export function providerFor(href) {
   return PROVIDERS.find((p) => p.hosts.some((h) => url.hostname === h || url.hostname.endsWith(`.${h}`))) || null;
 }
 
-/** Storage key of a chat's restored view (`history:<provider>:<chat id>`), or null; never for a temporary chat. */
-export function historyKey(href) {
-  const provider = providerFor(href);
-  if (!provider) return null;
-  const url = new URL(href);
-  if (provider.isTemporary(url)) return null;
-  const id = provider.chatId(url);
-  return id ? `history:${provider.id}:${id}` : null;
-}
