@@ -45,7 +45,9 @@ conversations you started in a temporary chat and then decided to keep.
 - **Make a temporary chat permanent** — reads a ChatGPT *Temporary Chat* or a Claude *incognito* chat
   and starts a normal chat seeded with it. For ChatGPT it takes the original text and every image and
   file — uploaded, generated, code output — from ChatGPT's own conversation data and attaches them;
-  otherwise it copies what the screen shows (long transcripts go in as `conversation.md`).
+  otherwise it copies what the screen shows (long transcripts go in as `conversation.md`). The new
+  chat then shows the old one at its top as it looked — answers, code, diagrams, images, file chips —
+  restored from a snapshot by the extension, in this browser only.
 - **Save chat as Markdown** — any ChatGPT or Claude chat, one file.
 - **One code base, every browser** — Manifest V3 for Chromium-based browsers and Firefox; CI builds a
   signed CRX, a ZIP and an XPI.
@@ -139,7 +141,8 @@ under Node; the background, page agent and UI are thin adapters around it. The f
   break when they change their markup. It then says "No messages found" or "composer not found"
   instead of doing something wrong — use *Save chat as Markdown* meanwhile, and please open an issue.
 - The new chat starts with one message of yours carrying the old conversation; no provider lets past
-  answers be replayed as its own. At most 9 files go in directly, the rest in `more-files.zip`; files
+  answers be replayed as its own. The restored view above it exists only in the browser that made the
+  handoff, with AI Shell installed; other devices see the handoff message. At most 9 files go in directly, the rest in `more-files.zip`; files
   over 25 MB are left out and named.
 - The ChatGPT conversation data is an internal, unpublished interface. When it cannot be read (team
   workspaces among others), the text on screen is copied and the menu says why images and files are

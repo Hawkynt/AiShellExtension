@@ -1,6 +1,6 @@
 // Temporary chat -> permanent chat, and Markdown export (spec §8).
 import { api, waitLoaded } from './platform.js';
-import { providerFor } from '../domain/providers.js';
+import { providerFor, historyKey } from '../domain/providers.js';
 import { normalizeTurns, toMarkdown, handoffPrompt, exportFileName } from '../domain/transcript.js';
 import { conversationIdFromUrl, planHandoff, markMissing } from '../domain/chatgpt.js';
 
@@ -99,17 +99,51 @@ async function readBest(tab, options) {
   return { provider, ...(await readTranscript(tab)), attachments: [], missing: [], notice: null };
 }
 
+// The old chat as rendered, for the restored view; null when it cannot be taken.
+async function takeSnapshot(tab, provider) {
+  try {
+    await api.scripting.executeScript({ target: { tabId: tab.id }, files: ['src/page/thread.js', 'src/page/snapshot.js'] });
+    const r = await inTab(tab.id, (sel) => globalThis.__aishellSnapshot(sel), provider.selectors);
+    return r?.ok ? r : null;
+  } catch { return null; }
+}
+
+async function waitForChat(tabId, timeout = 60000) {
+  for (const end = Date.now() + timeout; Date.now() < end;) {
+    let tab;
+    try { tab = await api.tabs.get(tabId); } catch { return null; }
+    const key = historyKey(tab.url || '');
+    if (key) return key;
+    await new Promise((r) => setTimeout(r, 500));
+  }
+  return null;
+}
+
 export async function makePermanent(tabId) {
   const tab = await api.tabs.get(tabId);
   const { provider, turns, attachments, missing, notice } = await readBest(tab);
+  const snapshot = await takeSnapshot(tab, provider);
   const prompt = handoffPrompt(turns, { provider: provider.name, attachments, missing });
   const fresh = await api.tabs.create({ url: provider.newChatUrl, index: tab.index + 1, windowId: tab.windowId, active: true });
   await waitLoaded(fresh.id);
   const [r] = await api.scripting.executeScript({ target: { tabId: fresh.id }, func: pasteAndSend, args: [provider.selectors, prompt] });
   const result = r?.result ?? { error: 'no answer from the new chat' };
   if (result.error) throw new Error(`${result.error}. The transcript is still in the temporary chat; try "Save chat as Markdown".`);
+  let restored = null;
+  if (snapshot) {
+    const key = await waitForChat(fresh.id);
+    if (key) {
+      await api.storage.local.set({ [key]: { html: snapshot.html, title: tab.title, savedAt: Date.now(),
+        files: attachments.map(({ name, type, b64, image }) => ({ name, type, b64, image })) } });
+      api.tabs.sendMessage(fresh.id, { type: 'aishell-history-updated' }).catch(() => {});
+    } else {
+      restored = 'The old chat could not be shown in the new one: it got no address in time.';
+    }
+  } else {
+    restored = 'The old chat could not be captured for display in the new one.';
+  }
   const lost = missing.length ? `These files could not be copied: ${missing.join(', ')}.` : null;
-  return { ok: true, turns: turns.length, files: attachments.length, notice: [notice, lost].filter(Boolean).join(' ') || null };
+  return { ok: true, turns: turns.length, files: attachments.length, notice: [notice, lost, restored].filter(Boolean).join(' ') || null };
 }
 
 export async function saveMarkdown(tabId) {
@@ -121,4 +155,23 @@ export async function saveMarkdown(tabId) {
     : `data:text/markdown;charset=utf-8,${encodeURIComponent(md)}`;
   await api.downloads.download({ url, filename: exportFileName(provider.id), saveAs: true });
   return { ok: true, turns: turns.length, notice };
+}
+
+/** The restored view of a chat, for the content script; null when it has none. */
+export async function history(url) {
+  const key = historyKey(url);
+  if (!key) return null;
+  const entry = (await api.storage.local.get(key))[key];
+  return entry ? { ...entry, key, selectors: providerFor(url).selectors } : null;
+}
+
+export async function hasHistory(url) {
+  const key = historyKey(url);
+  return !!key && Object.hasOwn(await api.storage.local.get(key), key);
+}
+
+export async function forgetHistory(url) {
+  const key = historyKey(url);
+  if (key) await api.storage.local.remove(key);
+  return { ok: !!key };
 }

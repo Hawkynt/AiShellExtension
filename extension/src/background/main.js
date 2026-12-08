@@ -1,7 +1,7 @@
 // Background entry: wires the port, the popup's menu actions and the keep-alive alarm.
 import { api, settings } from './platform.js';
 import { ensureLoop, stopLoop, setBadge } from './port.js';
-import { makePermanent, saveMarkdown } from './handoff.js';
+import { makePermanent, saveMarkdown, history, hasHistory, forgetHistory } from './handoff.js';
 
 async function report(tabId, error) {
   try {
@@ -34,6 +34,14 @@ const actions = {
       if (r.notice) await report(tabId, r.notice);
       return r;
     } catch (e) { await report(tabId, e.message); return { error: e.message }; }
+  },
+  history: ({ url }) => history(url),
+  hasHistory: ({ url }) => hasHistory(url),
+  async forgetHistory({ tabId }) {
+    const tab = await api.tabs.get(tabId);
+    const r = await forgetHistory(tab.url);
+    if (r.ok) await api.tabs.reload(tabId);
+    return r;
   },
   async saveMarkdown({ tabId }) {
     try {

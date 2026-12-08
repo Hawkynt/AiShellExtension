@@ -166,6 +166,24 @@ as JSON text. A result carrying `error` is returned with `isError: true`.
     missing.
   The new chat still starts with a single message of the owner's: no provider lets past answers be
   replayed as its own.
+- **Restored view.** Before the handoff the extension takes a **snapshot** of the old chat as rendered:
+  the conversation list (for ChatGPT the parent of its `[data-virtualized-turn]` items, otherwise the
+  container found as for the transcript) is copied as HTML with
+  - every image replaced by a `data:` copy of what it showed (fetched in the old tab), every canvas by
+    an image of it, `srcset`, ids and `contenteditable` removed, icon-only buttons (no text, no image)
+    removed and the remaining buttons disabled;
+  - when the snapshot cannot be taken, the handoff goes on without it.
+  After the handoff message is sent, the new chat's id (`/c/<id>` for ChatGPT, `/chat/<id>` for
+  Claude) is awaited for up to 60 s and the snapshot, the title and the fetched files are kept in
+  `storage.local` under `history:<provider>:<chat id>` (`unlimitedStorage`).
+  Whenever a chat with such an entry is shown, a content script on the provider's site inserts the
+  **restored view** as the first item of the conversation list: a header (`Earlier conversation,
+  restored from a temporary chat on <date> — shown only in this browser by AI Shell`, with
+  *Hide*/*Show*), the snapshot laid out as the list's own items (`display: contents`), and a file
+  bar with the files as downloads. Elements of the snapshot whose text is exactly a file's name
+  download that file when clicked. If the page removes the view it is inserted again. It follows the
+  site's client-side navigation.
+  The popup offers *Forget the restored view* on a chat that has one.
 - *Save chat as Markdown* downloads the transcript (`<provider>-<yyyy-mm-dd-hhmm>.md`); it works on any
   chat of a provider, temporary or not.
 - The transcript is read in two ways, the first that finds turns wins:

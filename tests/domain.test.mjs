@@ -2,7 +2,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { COMMANDS, validate, describe } from '../extension/src/domain/commands.js';
-import { providerFor, PROVIDERS } from '../extension/src/domain/providers.js';
+import { providerFor, PROVIDERS, historyKey } from '../extension/src/domain/providers.js';
 import { normalizeTurns, toMarkdown, handoffPrompt, exportFileName, HANDOFF_INLINE_LIMIT } from '../extension/src/domain/transcript.js';
 
 test('every spec §5 command is known', () => {
@@ -98,4 +98,13 @@ test('a long transcript is handed off as conversation.md', () => {
 
 test('export file names carry provider and minute', () => {
   assert.equal(exportFileName('chatgpt', new Date(Date.UTC(2026, 0, 2, 3, 4))), 'chatgpt-2026-01-02-0304.md');
+});
+
+test('restored views are kept per provider and chat id', () => {
+  assert.equal(historyKey('https://chatgpt.com/c/abc-123?temporary-chat=true'), null, 'a temporary chat is never a restore target');
+  assert.equal(historyKey('https://chatgpt.com/c/abc-123'), 'history:chatgpt:abc-123');
+  assert.equal(historyKey('https://chatgpt.com/g/g-x/c/def'), 'history:chatgpt:def');
+  assert.equal(historyKey('https://claude.ai/chat/0f1e-22'), 'history:claude:0f1e-22');
+  assert.equal(historyKey('https://chatgpt.com/'), null);
+  assert.equal(historyKey('https://example.org/c/abc'), null);
 });

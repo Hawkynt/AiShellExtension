@@ -48,6 +48,8 @@ async function load() {
     $('status').textContent = r?.error ?? '';
     if (!r?.error) window.close();
   };
+  $('forget').hidden = demo || !tab || !(await send({ type: 'hasHistory', url: tab.url }));
+  $('forget').onclick = run('forgetHistory', 'Removing…');
   $('permanent').onclick = run('makePermanent', 'Copying the chat…');
   $('save').onclick = run('saveMarkdown', 'Reading the chat…');
 }

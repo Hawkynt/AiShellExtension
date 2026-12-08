@@ -19,8 +19,13 @@ export function manifest(target, version) {
       default_popup: 'src/ui/popup.html',
       default_icon: { 16: 'icons/icon-16.png', 32: 'icons/icon-32.png' },
     },
-    permissions: ['tabs', 'scripting', 'storage', 'alarms', 'downloads'],
+    permissions: ['tabs', 'scripting', 'storage', 'unlimitedStorage', 'alarms', 'downloads'],
     host_permissions: ['<all_urls>'],
+    content_scripts: [{
+      matches: ['https://chatgpt.com/*', 'https://chat.openai.com/*', 'https://claude.ai/*'],
+      js: ['src/page/thread.js', 'src/page/restore.js'],
+      run_at: 'document_idle',
+    }],
   };
   if (target === 'chromium') {
     m.background = { service_worker: 'src/background/main.js', type: 'module' };
