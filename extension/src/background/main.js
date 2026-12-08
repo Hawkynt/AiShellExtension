@@ -1,7 +1,7 @@
 // Background entry: wires the port, the popup's menu actions and the keep-alive alarm.
 import { api, settings } from './platform.js';
 import { ensureLoop, stopLoop, setBadge } from './port.js';
-import { makePermanent, saveMarkdown, history, hasHistory, forgetHistory } from './handoff.js';
+import { makePermanent, saveMarkdown, history, hasHistory, forgetHistory, dropPending } from './handoff.js';
 
 async function report(tabId, error) {
   try {
@@ -29,13 +29,14 @@ const actions = {
     return { ok: true };
   },
   async makePermanent({ tabId }) {
+    const keepAlive = setInterval(() => api.runtime.getPlatformInfo(), 20000); // a handoff can outlast the idle timeout
     try {
       const r = await makePermanent(tabId);
       if (r.notice) await report(tabId, r.notice);
       return r;
-    } catch (e) { await report(tabId, e.message); return { error: e.message }; }
+    } catch (e) { await report(tabId, e.message); return { error: e.message }; } finally { clearInterval(keepAlive); }
   },
-  history: ({ url }) => history(url),
+  history: ({ url }, sender) => history(url, sender.tab?.id),
   hasHistory: ({ url }) => hasHistory(url),
   async forgetHistory({ tabId }) {
     const tab = await api.tabs.get(tabId);
@@ -55,10 +56,11 @@ const actions = {
 api.runtime.onMessage.addListener((msg, sender, sendResponse) => {
   const fn = msg && sender.id === api.runtime.id && Object.hasOwn(actions, msg.type) ? actions[msg.type] : null;
   if (!fn) return false;
-  fn(msg).then(sendResponse, (e) => sendResponse({ error: String(e) }));
+  fn(msg, sender).then(sendResponse, (e) => sendResponse({ error: String(e) }));
   return true;
 });
 
+api.tabs.onRemoved.addListener((tabId) => { dropPending(tabId); });
 api.alarms.create('aishell-keepalive', { periodInMinutes: 0.5 });
 api.alarms.onAlarm.addListener((a) => { if (a.name === 'aishell-keepalive') ensureLoop(); });
 api.runtime.onStartup.addListener(ensureLoop);

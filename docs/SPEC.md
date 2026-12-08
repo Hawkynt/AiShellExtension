@@ -92,6 +92,7 @@ option or menu item). Commands that need an element wait up to `timeout` ms (def
 | `inspect` | `chars` (1500) | `value: { url, title, fields, buttons, links, headings, text }` |
 | `outline` | `selector`?, `depth` (12), `limit` (400) | `value`: the element tree under the selector (default `main`, else `body`) without any text — tag, id, class, `data-*`/`role`/`aria-label` attributes, text length; `truncated` when `limit` elements were reached |
 | `text` | `selector`? | `value`: inner text of the element or the page |
+| `restored` | — | `value`: the target tab's restored-view state (§8): storage key, whether an entry is stored and its size, whether the content script answers and what it last did, and the outcome of the last handoff |
 | `click` | element | clicks it |
 | `fill` | element, `value` | replaces an input's / textarea's value the way a framework notices |
 | `type` | element, `value`, `clear`? | types into a rich-text editor (contenteditable) |
@@ -173,9 +174,12 @@ as JSON text. A result carrying `error` is returned with `isError: true`.
     an image of it, `srcset`, ids and `contenteditable` removed, icon-only buttons (no text, no image)
     removed and the remaining buttons disabled;
   - when the snapshot cannot be taken, the handoff goes on without it.
-  After the handoff message is sent, the new chat's id (`/c/<id>` for ChatGPT, `/chat/<id>` for
-  Claude) is awaited for up to 60 s and the snapshot, the title and the fetched files are kept in
-  `storage.local` under `history:<provider>:<chat id>` (`unlimitedStorage`).
+  The snapshot, the title and the fetched files are kept in `storage.local` (`unlimitedStorage`) as
+  `pending:<new tab id>` before the handoff message is sent. As soon as that tab shows a chat with an
+  id (`/c/<id>` for ChatGPT, `/chat/<id>` for Claude), the entry moves to
+  `history:<provider>:<chat id>` — claimed by the tab's content script, or by the background after
+  the send, whichever comes first; the browser may stop the background in between. A pending entry is
+  dropped when its tab closes. The background keeps itself alive while a handoff runs.
   Whenever a chat with such an entry is shown, a content script on the provider's site inserts the
   **restored view** as the first item of the conversation list: a header (`Earlier conversation,
   restored from a temporary chat on <date> — shown only in this browser by AI Shell`, with

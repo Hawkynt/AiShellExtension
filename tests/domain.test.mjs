@@ -7,7 +7,7 @@ import { normalizeTurns, toMarkdown, handoffPrompt, exportFileName, HANDOFF_INLI
 
 test('every spec §5 command is known', () => {
   const spec = ['tabs', 'open', 'navigate', 'activate', 'back', 'forward', 'reload', 'close', 'screenshot',
-    'inspect', 'outline', 'text', 'click', 'fill', 'type', 'select', 'press', 'scroll', 'wait', 'eval'];
+    'inspect', 'outline', 'text', 'restored', 'click', 'fill', 'type', 'select', 'press', 'scroll', 'wait', 'eval'];
   assert.deepEqual(Object.keys(COMMANDS).sort(), spec.sort());
 });
 

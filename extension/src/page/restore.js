@@ -103,17 +103,27 @@
   let lastUrl = null;
   let entry = null;
   let asking = false;
+  const state = { loaded: true, url: null, asked: 0, entry: false, inserted: false, error: null };
   async function tick() {
     if (location.href !== lastUrl && !asking) {
       asking = true;
       lastUrl = location.href;
-      try { entry = await rt.sendMessage({ type: 'history', url: location.href }); } catch { entry = null; }
+      state.url = lastUrl;
+      state.asked += 1;
+      try { entry = await rt.sendMessage({ type: 'history', url: location.href }); state.error = null; } catch (e) { entry = null; state.error = String(e.message || e); }
       asking = false;
       if (!entry?.html) { entry = null; document.getElementById(ID)?.remove(); }
+      state.entry = !!entry;
     }
-    if (entry) insert(entry, entry.selectors);
+    if (entry) {
+      try { state.inserted = insert(entry, entry.selectors); } catch (e) { state.inserted = false; state.error = String(e.message || e); }
+    }
   }
-  rt.onMessage.addListener((m) => { if (m?.type === 'aishell-history-updated') lastUrl = null; });
+  rt.onMessage.addListener((m, _sender, sendResponse) => {
+    if (m?.type === 'aishell-history-updated') lastUrl = null;
+    if (m?.type === 'aishell-restore-ping') { sendResponse({ ...state }); return false; }
+    return false;
+  });
   setInterval(tick, 1000);
   tick();
 })();

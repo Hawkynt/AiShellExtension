@@ -2,6 +2,7 @@
 // commands go to the page agent (src/page/agent.js), injected on demand.
 import { api, sleep, waitLoaded, activeTab } from './platform.js';
 import { validate, describe } from '../domain/commands.js';
+import { restoredStatus } from './handoff.js';
 
 const logs = new Map(); // tabId -> [{ t, text }]
 
@@ -95,6 +96,8 @@ export async function execute(cmd) {
       case 'screenshot':
         if (!tab.active) { await api.tabs.update(tab.id, { active: true }); await sleep(300); }
         return { ok: true, png: await api.tabs.captureVisibleTab(tab.windowId, { format: 'png' }) };
+      case 'restored':
+        return { ok: true, value: await restoredStatus(tab) };
       case 'eval':
         await showLog(tab.id, log);
         return evalInPage(tab, cmd.code);
