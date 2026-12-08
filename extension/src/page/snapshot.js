@@ -1,7 +1,7 @@
 // Snapshot of a chat as rendered (spec §8, restored view): the conversation list as HTML, every image and
 // canvas turned into a data: copy, controls defused. Classic script; needs thread.js.
 (() => {
-  if (globalThis.__aishellSnapshot) return;
+  // redefined on every injection: a copy left by an older extension instance must not shadow this one
   const pageFetch = globalThis.content?.fetch ? globalThis.content.fetch.bind(globalThis.content) : globalThis.fetch.bind(globalThis);
 
   const asDataUrl = (blob) => new Promise((resolve, reject) => {

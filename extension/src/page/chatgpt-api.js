@@ -2,7 +2,7 @@
 // rich handoff). Endpoints as used by pionxzh/chatgpt-exporter (MIT). Classic script, injected on demand;
 // nothing leaves the browser except these requests to chatgpt.com and its signed download URLs.
 (() => {
-  if (globalThis.__aishellChatGPT) return;
+  // redefined on every injection: a copy left by an older extension instance must not shadow this one
   // Firefox content scripts reach the page's own fetch (cookies, origin) through `content`
   const pageFetch = globalThis.content?.fetch ? globalThis.content.fetch.bind(globalThis.content) : globalThis.fetch.bind(globalThis);
   const MAX_BYTES = 25 * 1024 * 1024;

@@ -1,9 +1,10 @@
 // Page agent (spec §5): injected on demand, runs one element command at a time and shows what happens — a step
 // log panel and an orange outline on the element it touches. Classic script; injecting it twice is harmless.
 (() => {
-  if (window.__aishellAgent || window !== window.top) return;
-  window.__aishellAgent = true;
   const rt = (globalThis.browser ?? globalThis.chrome).runtime;
+  // step aside only for a copy whose extension instance still lives; one left by a reloaded extension is dead
+  if (window !== window.top || window.__aishellAgent?.()) return;
+  window.__aishellAgent = () => { try { return !!rt.id; } catch { return false; } };
   const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   let panel;
 

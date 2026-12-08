@@ -1,9 +1,9 @@
 // Restored view (spec §8): puts the snapshot of the old temporary chat back at the top of the new chat,
 // only in this browser. Content script on the chat providers' sites; needs thread.js.
 (() => {
-  if (globalThis.__aishellRestore) return;
   const ID = 'aishell-restored';
   const rt = (globalThis.browser ?? globalThis.chrome)?.runtime;
+  if (globalThis.__aishellRestore?.alive()) return; // a copy from a reloaded extension is dead and replaced
 
   function blobUrl(file) {
     const s = atob(file.b64);
@@ -97,7 +97,7 @@
     return true;
   }
 
-  globalThis.__aishellRestore = { insert };
+  globalThis.__aishellRestore = { insert, alive: () => { try { return !!rt?.id; } catch { return false; } } };
   if (!rt?.id) return; // loaded outside the extension (tests)
 
   let lastUrl = null;
@@ -124,6 +124,6 @@
     if (m?.type === 'aishell-restore-ping') { sendResponse({ ...state }); return false; }
     return false;
   });
-  setInterval(tick, 1000);
+  const timer = setInterval(() => { if (!globalThis.__aishellRestore.alive()) clearInterval(timer); else tick(); }, 1000);
   tick();
 })();
