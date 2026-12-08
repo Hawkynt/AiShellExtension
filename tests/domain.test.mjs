@@ -81,7 +81,7 @@ test('the transcript renders as Markdown with a section per turn', () => {
 
 test('a short transcript is handed off inline', () => {
   const h = handoffPrompt(turns, { provider: 'Claude' });
-  assert.equal(h.file, null);
+  assert.deepEqual(h.files, []);
   assert.match(h.text, /earlier conversation/);
   assert.match(h.text, /## User\n\nWhat is 2\+2\?/);
   assert.match(h.text, /one-line acknowledgement/);
@@ -90,8 +90,8 @@ test('a short transcript is handed off inline', () => {
 test('a long transcript is handed off as conversation.md', () => {
   const long = [{ role: 'user', text: 'x'.repeat(HANDOFF_INLINE_LIMIT + 1) }];
   const h = handoffPrompt(long, { provider: 'Claude' });
-  assert.equal(h.file.name, 'conversation.md');
-  assert.match(h.file.content, /## User/);
+  assert.equal(h.files[0].name, 'conversation.md');
+  assert.match(h.files[0].content, /## User/);
   assert.doesNotMatch(h.text, /xxxx/);
   assert.match(h.text, /conversation\.md/);
 });

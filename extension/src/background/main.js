@@ -29,10 +29,18 @@ const actions = {
     return { ok: true };
   },
   async makePermanent({ tabId }) {
-    try { return await makePermanent(tabId); } catch (e) { await report(tabId, e.message); return { error: e.message }; }
+    try {
+      const r = await makePermanent(tabId);
+      if (r.notice) await report(tabId, r.notice);
+      return r;
+    } catch (e) { await report(tabId, e.message); return { error: e.message }; }
   },
   async saveMarkdown({ tabId }) {
-    try { return await saveMarkdown(tabId); } catch (e) { await report(tabId, e.message); return { error: e.message }; }
+    try {
+      const r = await saveMarkdown(tabId);
+      if (r.notice) await report(tabId, r.notice.replace('Copied the text only; images and files', 'Saved what the screen shows; the original text'));
+      return r;
+    } catch (e) { await report(tabId, e.message); return { error: e.message }; }
   },
 };
 

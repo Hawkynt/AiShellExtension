@@ -144,6 +144,28 @@ as JSON text. A result carrying `error` is returned with `isError: true`.
   to answer only with a one-line acknowledgement.
 - A transcript longer than 12 000 characters is pasted as a file `conversation.md` (with only the
   instruction as text) instead of inline, since both providers accept pasted files.
+- **Rich handoff (ChatGPT).** When the tab is a ChatGPT chat whose URL carries the conversation id
+  (`/c/<id>`), the transcript is not read from the screen but from ChatGPT's own conversation data, the
+  data its page loads, through the owner's signed-in session and inside the browser only:
+  - the session token comes from `/api/auth/session`; the conversation from
+    `/backend-api/conversation/<id>`; a file from `/backend-api/files/download/<file id>` (uploads,
+    image pointers) or `/backend-api/conversation/<id>/interpreter/download?message_id=…&sandbox_path=…`
+    (files code interpreter wrote), each answering a signed `download_url` that is then fetched;
+  - the turns are the current branch, from `current_node` up its parents; tool calls, hidden and
+    reasoning messages, thinking preambles, file-search results and empty replies are skipped, tool
+    messages carrying images are kept as assistant turns; consecutive turns of one role are merged;
+  - every image (uploaded, generated, code output) and every file (uploaded, generated) becomes an
+    **asset** with a unique file name, and its place in the text a marker: `[image: <name>]`,
+    `[attached file: <name>]`, `[generated file: <name>]`;
+  - the assets are pasted with the handoff prompt. At most 9 files go in directly (images first,
+    then in order of appearance, with `conversation.md` when the transcript is long counting as one);
+    the rest go into `more-files.zip`. An asset that cannot be downloaded or is larger than 25 MB is
+    marked `[file not available: <name>]` and named in the closing notice;
+  - when the conversation data cannot be read (not signed in, team workspace, changed interface),
+    the screen transcript is handed off instead and the owner is told why images and files are
+    missing.
+  The new chat still starts with a single message of the owner's: no provider lets past answers be
+  replayed as its own.
 - *Save chat as Markdown* downloads the transcript (`<provider>-<yyyy-mm-dd-hhmm>.md`); it works on any
   chat of a provider, temporary or not.
 - The transcript is read in two ways, the first that finds turns wins:
@@ -179,6 +201,10 @@ as JSON text. A result carrying `error` is returned with `isError: true`.
 
 - CRX3 container: Chromium `components/crx_file/crx3.proto` and `crx_verifier.cc` (BSD-3-Clause) —
   format re-implemented in `tools/crx3.mjs`; the extension id derivation is checked against Vivaldi.
-- ZIP: PKWARE APPNOTE.TXT 6.3.x, stored/deflate entries only.
+- ZIP: PKWARE APPNOTE.TXT 6.3.x, stored/deflate entries only (`tools/zip.mjs`; stored only in the
+  extension, `src/domain/zip.js`). CRC-32 polynomial 0xEDB88320.
+- ChatGPT conversation data and file endpoints: ported from `pionxzh/chatgpt-exporter` (MIT,
+  `src/api.ts`, `src/utils/conversationFiles.ts`): endpoint paths, skip rules, asset pointer and
+  sandbox link patterns.
 - MCP: modelcontextprotocol.io specification.
 - The page agent and the long-poll bridge descend from the owner's own `loom bridge` prototype.

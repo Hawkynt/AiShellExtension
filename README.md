@@ -42,9 +42,10 @@ conversations you started in a temporary chat and then decided to keep.
 - **Ask AI from the browser** — type a request in the *Ask AI* window; your local agent (Claude Code by
   default, any command you like) carries it out in the current tab while you watch.
 - **MCP server** — `aishell mcp` gives Claude Code or any MCP client a `browser_*` tool per command.
-- **Make a temporary chat permanent** — reads the transcript of a ChatGPT *Temporary Chat* or a Claude
-  *incognito* chat and starts a normal chat seeded with it (long transcripts go in as
-  `conversation.md`).
+- **Make a temporary chat permanent** — reads a ChatGPT *Temporary Chat* or a Claude *incognito* chat
+  and starts a normal chat seeded with it. For ChatGPT it takes the original text and every image and
+  file — uploaded, generated, code output — from ChatGPT's own conversation data and attaches them;
+  otherwise it copies what the screen shows (long transcripts go in as `conversation.md`).
 - **Save chat as Markdown** — any ChatGPT or Claude chat, one file.
 - **One code base, every browser** — Manifest V3 for Chromium-based browsers and Firefox; CI builds a
   signed CRX, a ZIP and an XPI.
@@ -137,6 +138,12 @@ under Node; the background, page agent and UI are thin adapters around it. The f
 - ChatGPT and Claude publish no interface for their pages; the handoff relies on selectors that can
   break when they change their markup. It then says "No messages found" or "composer not found"
   instead of doing something wrong — use *Save chat as Markdown* meanwhile, and please open an issue.
+- The new chat starts with one message of yours carrying the old conversation; no provider lets past
+  answers be replayed as its own. At most 9 files go in directly, the rest in `more-files.zip`; files
+  over 25 MB are left out and named.
+- The ChatGPT conversation data is an internal, unpublished interface. When it cannot be read (team
+  workspaces among others), the text on screen is copied and the menu says why images and files are
+  missing.
 - Temporary chats are recognized by URL (`temporary-chat=true`, `incognito`); the menu item stays
   usable on any chat, it then simply copies the chat.
 - Browser pages (`vivaldi://`, `chrome://`, `about:`) and extension stores cannot be scripted.
