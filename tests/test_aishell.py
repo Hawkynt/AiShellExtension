@@ -182,6 +182,13 @@ class TargetingTests(unittest.TestCase):
         t.join(5)
         self.assertEqual(out["r"][0], 409)
 
+    def test_a_renamed_browser_is_known_under_its_new_name_only(self):
+        t, _ = poller(self.s, "chrome", instance="vivaldi-1")
+        t.join(5)
+        t, _ = poller(self.s, "vivaldi", instance="vivaldi-1")
+        t.join(5)
+        self.assertEqual([b["name"] for b in self.s.bridge.browsers()], ["vivaldi"])
+
     def test_an_ask_job_carries_the_asking_browser(self):
         agent = [sys.executable, "-c", "import os; print('browser=' + os.environ.get('AISHELL_BROWSER', ''))"]
         s = Server(agent=agent)

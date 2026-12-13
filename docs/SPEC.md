@@ -46,6 +46,8 @@ A browser extension for Chromium-based browsers (Vivaldi, Chrome, Edge, Brave) a
   mark their tabs with `vivExtData`; current ones carry no marker an extension can read and report
   themselves as Google Chrome, checked 2026-12-13 — there the owner renames the browser), `edge`, `opera`, `brave`, `chrome`,
   else `chromium`. The owner can rename it in the popup (letters, digits, `-`, `_`; at most 32).
+- A browser that renames itself is known to the bridge under the new name only: its earlier name is
+  dropped as soon as the same instance polls under the new one.
 - When the bridge answers `409` (another live browser holds the name), the badge shows `!` (red) and
   the popup says so; the extension retries every 10 s.
 - The Chromium service worker may be stopped by the browser; an `alarms` tick every 30 s restarts the
@@ -132,6 +134,13 @@ A command name outside this table answers `{ error: "unknown command <name>" }` 
 Validation (known name, required arguments present and of the right type) happens before execution.
 
 Every executed command is appended to the step log of its tab (last 60 entries kept, 18 shown).
+
+Every command has a **deadline** in the browser: `screenshot` 10 s; `open`, `navigate`, `back`,
+`forward`, `reload` 60 s; a command waiting for an element or for `ms` that wait plus 10 s (its
+`timeout` defaults to 10 000 ms); any other 30 s. A command past its deadline answers
+`{ error: "<cmd> did not finish within <n> s" }` and the port goes on with the next command; a
+screenshot adds that a hidden or covered window draws nothing in Chromium-based browsers and that
+`activate` brings it to the front. A browser API that never returns can therefore not stop the port.
 
 ## 6. MCP server
 

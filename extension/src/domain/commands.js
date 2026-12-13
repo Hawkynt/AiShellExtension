@@ -59,3 +59,29 @@ export function describe(cmd) {
   const main = MAIN_ARG.map((k) => cmd[k]).find((v) => typeof v === 'string');
   return main ? `${cmd.cmd} ${main.length > 80 ? `${main.slice(0, 77)}…` : main}` : cmd.cmd;
 }
+
+const LOADS = new Set(['open', 'navigate', 'back', 'forward', 'reload']);
+
+/** Milliseconds a command may take in the browser (spec §5). */
+export function deadline(cmd) {
+  if (cmd.cmd === 'screenshot') return 10000;
+  if (LOADS.has(cmd.cmd)) return 60000;
+  const spec = COMMANDS[cmd.cmd];
+  if (cmd.cmd === 'wait' && cmd.ms !== undefined && cmd.selector === undefined && cmd.text === undefined) return cmd.ms + 10000;
+  if (spec && 'timeout' in spec.args) return (cmd.timeout ?? 10000) + 10000;
+  return 30000;
+}
+
+/** The command's result, or an error once its deadline has passed. */
+export function withDeadline(work, cmd, ms = deadline(cmd)) {
+  let timer;
+  const late = new Promise((resolve) => {
+    timer = setTimeout(() => {
+      const hint = cmd.cmd === 'screenshot'
+        ? ': a hidden or covered window draws nothing in Chromium-based browsers; bring it to the front with activate first'
+        : '';
+      resolve({ error: `${cmd.cmd} did not finish within ${ms / 1000} s${hint}` });
+    }, ms);
+  });
+  return Promise.race([work, late]).finally(() => clearTimeout(timer));
+}

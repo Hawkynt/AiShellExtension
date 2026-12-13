@@ -1,6 +1,7 @@
 // The port (spec §3): while it is switched on, long-poll the bridge and run what it sends.
 import { api, settings, sleep, bridgeHeaders } from './platform.js';
 import { execute } from './executor.js';
+import { withDeadline } from '../domain/commands.js';
 
 let running = false;
 let current = null;
@@ -40,7 +41,7 @@ async function loop() {
         const cmd = await r.json();
         const open = (await settings()).portEnabled;
         let result;
-        try { result = open ? await execute(cmd) : { error: 'port closed' }; } catch (e) { result = { error: String(e) }; }
+        try { result = open ? await withDeadline(execute(cmd), cmd) : { error: 'port closed' }; } catch (e) { result = { error: String(e) }; }
         await fetch(`${base}/result`, { method: 'POST', headers: HEADERS, body: JSON.stringify({ id: cmd.id, result }) });
       }
     } catch {

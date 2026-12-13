@@ -107,3 +107,22 @@ test('every provider says how to tell a reply is running and that one exists, fo
     assert.ok(p.selectors.answer, `${p.id} has an answer selector`);
   }
 });
+
+test('every command has a deadline so a stuck browser API cannot stop the port', async () => {
+  const { deadline } = await import('../extension/src/domain/commands.js');
+  assert.equal(deadline({ cmd: 'screenshot' }), 10000);
+  assert.equal(deadline({ cmd: 'navigate', url: 'https://a.b' }), 60000);
+  assert.equal(deadline({ cmd: 'click', text: 'OK' }), 20000);
+  assert.equal(deadline({ cmd: 'wait', selector: '#x', timeout: 45000 }), 55000);
+  assert.equal(deadline({ cmd: 'wait', ms: 3000 }), 13000);
+  assert.equal(deadline({ cmd: 'tabs' }), 30000);
+});
+
+test('a command past its deadline answers an error naming it', async () => {
+  const { withDeadline } = await import('../extension/src/domain/commands.js');
+  const never = new Promise(() => {});
+  assert.deepEqual(await withDeadline(never, { cmd: 'tabs' }, 20), { error: 'tabs did not finish within 0.02 s' });
+  const shot = await withDeadline(never, { cmd: 'screenshot' }, 20);
+  assert.match(shot.error, /^screenshot did not finish within 0\.02 s.*hidden or covered.*activate/);
+  assert.deepEqual(await withDeadline(Promise.resolve({ ok: true }), { cmd: 'tabs' }, 20), { ok: true });
+});

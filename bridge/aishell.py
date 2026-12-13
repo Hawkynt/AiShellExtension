@@ -272,6 +272,8 @@ class Bridge:
             held = self.seen.get(name)
             if held and held["instance"] != instance and name in self._live():
                 return "conflict"
+            for other in [n for n, b in self.seen.items() if n != name and instance and b["instance"] == instance]:
+                del self.seen[other]  # renamed: known under the new name only
             self.seen[name] = {"product": product, "instance": instance, "last": time.monotonic()}
             self.last_poll = time.monotonic()
             mine = self.queues.setdefault(name, deque())
@@ -280,7 +282,9 @@ class Bridge:
                     return (mine or self.anyone).popleft()
                 return None
             finally:
-                self.seen[name]["last"] = self.last_poll = time.monotonic()
+                if self.seen.get(name, {}).get("instance") == instance:
+                    self.seen[name]["last"] = time.monotonic()
+                self.last_poll = time.monotonic()
 
     def done(self, cid, result):
         with self.cv:
