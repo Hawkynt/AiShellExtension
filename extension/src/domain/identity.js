@@ -3,7 +3,8 @@
 const BRANDS = [['Microsoft Edge', 'edge', 'Microsoft Edge'], ['Opera', 'opera', 'Opera'], ['Brave', 'brave', 'Brave'], ['Google Chrome', 'chrome', 'Google Chrome']];
 
 /**
- * facts: { info?: runtime.getBrowserInfo() (Firefox), vivaldi?: tabs carry vivExtData (a hypothesis),
+ * facts: { info?: runtime.getBrowserInfo() (Firefox), vivaldi?: tabs carry vivExtData (older Vivaldi only;
+ *          current Vivaldi reports itself as Google Chrome and is renamed by the owner),
  *          brave?: navigator.brave exists, brands?: navigator.userAgentData.brands }
  */
 export function productOf({ info, vivaldi, brave, brands = [] } = {}) {
