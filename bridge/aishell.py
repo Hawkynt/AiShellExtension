@@ -169,9 +169,27 @@ def interpret_line(line):
     return []
 
 
+def session_of(line):
+    """The agent's session id, when a stream-json line reports one."""
+    try:
+        msg = json.loads(line)
+    except ValueError:
+        return None
+    return msg.get("session_id") if isinstance(msg, dict) else None
+
+
+def history_prompt(transcript):
+    """Earlier requests and answers of the window, for an agent that cannot resume a session."""
+    lines = ["This continues an earlier conversation with the browser owner:", ""]
+    for request, answer in transcript:
+        lines += [f"Owner: {request}", f"You: {answer or '(no answer)'}", ""]
+    return "\n".join(lines) + "The owner's new request follows.\n\n"
+
+
 class AskJob:
-    def __init__(self, argv_or_shell, prompt, browser=None):
+    def __init__(self, argv_or_shell, prompt, browser=None, request=None, earlier=()):
         self.events, self.done, self.lock = [], False, threading.Lock()
+        self.session, self.request, self.earlier = None, request if request is not None else prompt, list(earlier)
         shell = isinstance(argv_or_shell, str)
         env = {**os.environ, **({"AISHELL_BROWSER": browser} if browser else {})}
         try:
@@ -209,6 +227,7 @@ class AskJob:
     def _read(self):
         with self.proc.stdout:
             for line in self.proc.stdout:
+                self.session = session_of(line) or self.session
                 for e in interpret_line(line):
                     self._add(e)
         self._finish(self.proc.wait())
@@ -222,6 +241,12 @@ class AskJob:
         self._add({"kind": "done", "text": "finished" if code in (0, None) and self.proc else f"agent exited with {code}"})
         with self.lock:
             self.done = True
+
+    @property
+    def transcript(self):
+        with self.lock:
+            answer = "\n".join(e["text"] for e in self.events if e["kind"] == "text")
+        return self.earlier + [(self.request, answer)]
 
     def since(self, start):
         with self.lock:
@@ -312,10 +337,21 @@ class Bridge:
         with self.cv:
             return len(self.anyone) + sum(len(q) for q in self.queues.values())
 
-    def ask(self, prompt, context, browser=None):
-        argv = self.agent_command or default_agent_argv(self.port, browser)
+    def ask_argv(self, browser=None, after=None):
+        if self.agent_command:
+            return self.agent_command
+        argv = default_agent_argv(self.port, browser)
+        earlier = self.jobs.get(after) if after else None
+        return argv + ["--resume", earlier.session] if earlier is not None and earlier.session else argv
+
+    def ask(self, prompt, context, browser=None, after=None):
+        earlier = self.jobs.get(str(after)) if after is not None else None
+        text = ask_prompt(prompt, context)
+        if earlier is not None and (self.agent_command or not earlier.session):
+            text = history_prompt(earlier.transcript) + text
         job_id = str(next(self.job_ids))
-        self.jobs[job_id] = AskJob(argv, ask_prompt(prompt, context), browser)
+        self.jobs[job_id] = AskJob(self.ask_argv(browser, str(after) if after is not None else None), text, browser,
+                                   request=prompt, earlier=earlier.transcript if earlier is not None else ())
         return job_id
 
     def browsers(self):
@@ -401,7 +437,7 @@ def make_handler(bridge):
                 data = self._body()
                 if not isinstance(data.get("prompt"), str) or not data["prompt"].strip():
                     return self._json(400, {"error": "prompt missing"})
-                return self._json(200, {"job": bridge.ask(data["prompt"], data.get("context"), self.headers.get("X-AiShell-Browser"))})
+                return self._json(200, {"job": bridge.ask(data["prompt"], data.get("context"), self.headers.get("X-AiShell-Browser"), data.get("after"))})
             if len(parts) == 3 and parts[0] == "ask" and parts[2] == "cancel" and self._allowed():
                 job = bridge.jobs.get(parts[1])
                 if job:
