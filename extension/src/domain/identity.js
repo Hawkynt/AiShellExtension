@@ -22,3 +22,14 @@ export function productOf({ info, vivaldi, brave, brands = [] } = {}) {
 export const validName = (name) => typeof name === 'string' && /^[A-Za-z0-9_-]{1,32}$/.test(name);
 
 export const defaultName = (product, chosen) => (validName(chosen) ? chosen : product.id);
+
+/**
+ * The owner's window (spec §2): the last focused normal window. Popups such as the Ask AI window never
+ * count, also where the browser reports one as last focused; then the remembered normal window does,
+ * and if that one was closed, a normal window (the focused one first).
+ */
+export function ownerWindow({ lastFocused, remembered, normals }) {
+  if (lastFocused?.type === 'normal') return lastFocused.id;
+  if (normals.some((w) => w.id === remembered)) return remembered;
+  return (normals.find((w) => w.focused) ?? normals[0])?.id ?? null;
+}

@@ -22,6 +22,7 @@ A browser extension for Chromium-based browsers (Vivaldi, Chrome, Edge, Brave) a
 | **Agent** | Any local program that sends commands to the bridge: the `aishell` CLI, the `aishell mcp` server used by Claude Code or another MCP client, or an ask job. |
 | **Command** | One JSON object `{ "cmd": <name>, … }` an agent asks the browser to run (§5). |
 | **Target tab** | The tab a command acts on: `"active"` (default), `"agent"` (a dedicated tab the extension opens and reuses) or a numeric tab id. |
+| **Owner's window** | The normal browser window the owner used last. The Ask AI window and other popups never count, also where the browser reports them as last focused (Firefox ignores the window-type filter): the extension remembers the last focused normal window itself. `"active"` is the active tab of this window. |
 | **Step log** | The on-page panel in the target tab listing what the agent did, plus the orange outline on the element it touched. |
 | **Chat provider** | A chat site the extension understands: ChatGPT (`chatgpt.com`, `chat.openai.com`) or Claude (`claude.ai`). |
 | **Temporary chat** | A provider chat that the provider does not keep: ChatGPT's *Temporary Chat* (`temporary-chat=true` in the URL), Claude's *incognito* chat (`incognito` in the URL). |
@@ -111,7 +112,7 @@ option or menu item). Commands that need an element wait up to `timeout` ms (def
 
 | Command | Arguments | Result |
 | --- | --- | --- |
-| `tabs` | — | `tabs: [{ id, url, title, active }]` of the current window |
+| `tabs` | — | `tabs: [{ id, url, title, active }]` of the owner's window |
 | `open` | `url` | a new tab, becomes the agent tab; `tab: id` |
 | `navigate` | `url` | loads the URL in the target tab and waits for it |
 | `activate` | — | focuses the target tab |
