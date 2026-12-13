@@ -57,7 +57,7 @@ class GateTests(unittest.TestCase):
         self.assertEqual(self.s.req("GET", "/status", headers={"Origin": EXT})[0], 200)
         self.assertEqual(self.s.req("GET", "/status", headers={"Origin": "moz-extension://x"})[0], 200)
         code, body = self.s.req("GET", "/status")
-        self.assertEqual((code, body["extension"]), (200, None))
+        self.assertEqual((code, body["extension"], body["browsers"]), (200, None, []))
 
     def test_ask_is_closed_to_web_pages_and_needs_a_prompt(self):
         self.assertEqual(self.s.req("POST", "/ask", {"prompt": "hi"}, {"Origin": "https://evil.example"})[0], 403)
@@ -69,7 +69,7 @@ class GateTests(unittest.TestCase):
     def test_an_invalid_command_is_refused_before_queueing(self):
         code, body = self.s.req("POST", "/cmd", {"cmd": "navigate"})
         self.assertEqual((code, body), (200, {"error": "navigate needs url"}))
-        self.assertTrue(self.s.bridge.pending.empty())
+        self.assertEqual(self.s.bridge.queued(), 0)
 
     def test_a_command_round_trips_through_the_extension(self):
         out = {}
@@ -87,6 +87,121 @@ class GateTests(unittest.TestCase):
     def test_an_unanswered_command_times_out_with_a_hint(self):
         code, body = self.s.req("POST", "/cmd", {"cmd": "tabs", "bridgeTimeout": 0.2})
         self.assertEqual(body, {"error": "timeout: is the port switched on?"})
+
+
+def poller(server, name, product="Test 1", instance=None, out=None):
+    """A browser polling /next once in the background; out receives (code, command)."""
+    out = {} if out is None else out
+    h = {"Origin": EXT, "X-AiShell-Browser": name, "X-AiShell-Product": product, "X-AiShell-Instance": instance or name + "-1"}
+    t = threading.Thread(target=lambda: out.update(r=server.req("GET", "/next", headers=h)))
+    t.start()
+    return t, out
+
+
+def answer(server, cmd, result):
+    server.req("POST", "/result", {"id": cmd["id"], "result": result}, {"Origin": EXT})
+
+
+class TargetingTests(unittest.TestCase):
+    """Spec §4.1: several browsers on one bridge."""
+
+    def setUp(self):
+        self.s = Server()
+        aishell.POLL_SECONDS = 1.5
+
+    def tearDown(self):
+        aishell.POLL_SECONDS = 25
+        self.s.close()
+
+    def connect(self, *names):
+        for n in names:
+            t, _ = poller(self.s, n)
+            t.join(5)  # one empty poll makes it connected
+
+    def cmd(self, body, out):
+        t = threading.Thread(target=lambda: out.update(r=self.s.req("POST", "/cmd", body)))
+        t.start()
+        return t
+
+    def test_connected_browsers_are_listed_with_their_product(self):
+        self.connect("vivaldi", "firefox")
+        code, body = self.s.req("GET", "/browsers")
+        self.assertEqual(code, 200)
+        self.assertEqual(sorted((b["name"], b["product"]) for b in body["browsers"]), [("firefox", "Test 1"), ("vivaldi", "Test 1")])
+        self.assertEqual(len(self.s.req("GET", "/status")[1]["browsers"]), 2)
+
+    def test_a_named_browser_gets_the_command_and_no_other(self):
+        self.connect("vivaldi", "firefox")
+        res = {}
+        t = self.cmd({"cmd": "tabs", "browser": "firefox", "bridgeTimeout": 10}, res)
+        tv, vout = poller(self.s, "vivaldi")
+        tf, fout = poller(self.s, "firefox")
+        tf.join(5)
+        code, cmd = fout["r"]
+        self.assertEqual((code, cmd["cmd"]), (200, "tabs"))
+        self.assertNotIn("browser", cmd)
+        answer(self.s, cmd, {"ok": True, "tabs": []})
+        t.join(5)
+        self.assertEqual(res["r"][1], {"ok": True, "tabs": []})
+        tv.join(5)
+        self.assertEqual(vout["r"][0], 204, "the other browser got nothing")
+
+    def test_a_browser_that_is_not_connected_is_refused_at_once(self):
+        self.connect("vivaldi")
+        code, body = self.s.req("POST", "/cmd", {"cmd": "tabs", "browser": "edge", "bridgeTimeout": 10})
+        self.assertEqual(body, {"error": "browser edge is not connected; connected: vivaldi"})
+
+    def test_without_a_name_the_only_browser_gets_it(self):
+        self.connect("vivaldi")
+        res = {}
+        t = self.cmd({"cmd": "tabs", "bridgeTimeout": 10}, res)
+        tv, vout = poller(self.s, "vivaldi")
+        tv.join(5)
+        answer(self.s, vout["r"][1], {"ok": True})
+        t.join(5)
+        self.assertEqual(res["r"][1], {"ok": True})
+
+    def test_without_a_name_and_several_browsers_the_agent_must_choose(self):
+        self.connect("vivaldi", "firefox")
+        code, body = self.s.req("POST", "/cmd", {"cmd": "tabs", "bridgeTimeout": 10})
+        self.assertEqual(body, {"error": "several browsers are connected (firefox, vivaldi): say which one with browser"})
+
+    def test_without_any_browser_the_first_to_poll_gets_it(self):
+        res = {}
+        t = self.cmd({"cmd": "tabs", "bridgeTimeout": 10}, res)
+        time.sleep(0.2)
+        tv, vout = poller(self.s, "vivaldi")
+        tv.join(5)
+        answer(self.s, vout["r"][1], {"ok": True})
+        t.join(5)
+        self.assertEqual(res["r"][1], {"ok": True})
+
+    def test_a_second_instance_cannot_take_a_live_name(self):
+        self.connect("vivaldi")
+        t, out = poller(self.s, "vivaldi", instance="other")
+        t.join(5)
+        self.assertEqual(out["r"][0], 409)
+
+    def test_an_ask_job_carries_the_asking_browser(self):
+        agent = [sys.executable, "-c", "import os; print('browser=' + os.environ.get('AISHELL_BROWSER', ''))"]
+        s = Server(agent=agent)
+        try:
+            code, body = s.req("POST", "/ask", {"prompt": "x"}, {"Origin": EXT, "X-AiShell-Browser": "firefox"})
+            job, text = body["job"], ""
+            for _ in range(100):
+                _, r = s.req("GET", f"/ask/{job}?from=0", headers={"Origin": EXT})
+                text = " ".join(e["text"] for e in r["events"])
+                if r["done"]:
+                    break
+                time.sleep(0.05)
+            self.assertIn("browser=firefox", text)
+        finally:
+            s.close()
+
+    def test_the_default_agent_mcp_targets_the_browser(self):
+        argv = aishell.default_agent_argv(8765, "firefox")
+        mcp = json.loads(argv[argv.index("--mcp-config") + 1])
+        self.assertEqual(mcp["mcpServers"]["aishell"]["args"][-2:], ["--browser", "firefox"])
 
 
 class AskTests(unittest.TestCase):
@@ -147,12 +262,16 @@ class StreamJsonTests(unittest.TestCase):
         self.assertEqual(aishell.interpret_line("   "), [])
 
 
+BROWSERS = [{"name": "vivaldi", "product": "Vivaldi 7.8", "idle": 1.0}, {"name": "firefox", "product": "Firefox 160.0", "idle": 2.0}]
+
+
 class McpTests(unittest.TestCase):
     def setUp(self):
         self.sent = []
         self.mcp = aishell.Mcp(lambda cmd, timeout: self.sent.append(cmd) or (
             {"ok": True, "png": "data:image/png;base64,AAAA"} if cmd["cmd"] == "screenshot"
-            else {"error": "not found: #x"} if cmd.get("selector") == "#x" else {"ok": True}))
+            else {"error": "not found: #x"} if cmd.get("selector") == "#x" else {"ok": True}),
+            status=lambda: {"ok": True, "version": aishell.VERSION, "extension": 1.0, "browsers": BROWSERS})
 
     def call(self, method, params=None, id=1):
         return self.mcp.handle({"jsonrpc": "2.0", "id": id, "method": method, "params": params or {}})
@@ -163,12 +282,47 @@ class McpTests(unittest.TestCase):
         self.assertIn("tools", r["result"]["capabilities"])
         self.assertEqual(self.call("initialize", {"protocolVersion": "1999-01-01"})["result"]["protocolVersion"], "2025-11-25")
 
+    def test_initialize_advertises_the_bridge_its_browsers_and_commands(self):
+        r = self.call("initialize", {"protocolVersion": "2025-06-18"})["result"]
+        self.assertEqual(r["serverInfo"], {"name": "aishell", "version": aishell.VERSION})
+        self.assertIn("resources", r["capabilities"])
+        text = r["instructions"]
+        for needle in ("port", "step log", "vivaldi (Vivaldi 7.8)", "firefox (Firefox 160.0)", "browser_navigate", "browser", "password"):
+            self.assertIn(needle, text)
+
+    def test_browsers_and_status_are_tools(self):
+        names = {t["name"] for t in self.call("tools/list")["result"]["tools"]}
+        self.assertTrue({"aishell_browsers", "aishell_status"} <= names)
+        r = self.call("tools/call", {"name": "aishell_browsers", "arguments": {}})["result"]
+        self.assertEqual(json.loads(r["content"][0]["text"]), {"browsers": BROWSERS})
+
+    def test_every_browser_tool_takes_a_browser(self):
+        for t in self.call("tools/list")["result"]["tools"]:
+            if t["name"].startswith("browser_"):
+                self.assertIn("browser", t["inputSchema"]["properties"], t["name"])
+
+    def test_a_tool_call_without_a_browser_uses_the_default_one(self):
+        mcp = aishell.Mcp(lambda cmd, timeout: self.sent.append(cmd) or {"ok": True}, browser="firefox")
+        mcp.handle({"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {"name": "browser_tabs", "arguments": {}}})
+        mcp.handle({"jsonrpc": "2.0", "id": 2, "method": "tools/call", "params": {"name": "browser_tabs", "arguments": {"browser": "vivaldi"}}})
+        self.assertEqual([c.get("browser") for c in self.sent], ["firefox", "vivaldi"])
+
+    def test_resources_describe_the_bridge(self):
+        uris = {x["uri"] for x in self.call("resources/list")["result"]["resources"]}
+        self.assertEqual(uris, {"aishell://guide", "aishell://commands", "aishell://browsers"})
+        guide = self.call("resources/read", {"uri": "aishell://guide"})["result"]["contents"][0]
+        self.assertEqual(guide["mimeType"], "text/markdown")
+        self.assertIn("browser_click", guide["text"])
+        cmds = self.call("resources/read", {"uri": "aishell://commands"})["result"]["contents"][0]
+        self.assertEqual(json.loads(cmds["text"]), json.loads(json.dumps(aishell.COMMANDS)))
+        self.assertIn("error", self.call("resources/read", {"uri": "aishell://nope"}))
+
     def test_notifications_get_no_answer(self):
         self.assertIsNone(self.mcp.handle({"jsonrpc": "2.0", "method": "notifications/initialized"}))
 
     def test_every_command_is_a_tool_with_its_required_arguments(self):
         tools = {t["name"]: t for t in self.call("tools/list")["result"]["tools"]}
-        self.assertEqual(set(tools), {"browser_" + c for c in aishell.COMMANDS})
+        self.assertEqual({n for n in tools if n.startswith("browser_")}, {"browser_" + c for c in aishell.COMMANDS})
         self.assertEqual(tools["browser_navigate"]["inputSchema"]["required"], ["url"])
         self.assertIn("selector", tools["browser_click"]["inputSchema"]["properties"])
 

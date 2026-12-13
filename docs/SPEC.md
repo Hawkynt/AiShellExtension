@@ -17,6 +17,7 @@ A browser extension for Chromium-based browsers (Vivaldi, Chrome, Edge, Brave) a
 | Term | Meaning |
 | --- | --- |
 | **Bridge** | `aishell`, the local process listening on `127.0.0.1:8765`. It queues commands from agents and hands them to the extension. |
+| **Browser** | One browser with the extension, connected to the bridge under a **browser name** (`vivaldi`, `firefox`, …), unique on that bridge. Several browsers can share one bridge. |
 | **Port** | The extension's switch that decides whether it connects to the bridge at all. Off by default. Off means no agent can reach this browser. |
 | **Agent** | Any local program that sends commands to the bridge: the `aishell` CLI, the `aishell mcp` server used by Claude Code or another MCP client, or an ask job. |
 | **Command** | One JSON object `{ "cmd": <name>, … }` an agent asks the browser to run (§5). |
@@ -38,6 +39,14 @@ A browser extension for Chromium-based browsers (Vivaldi, Chrome, Edge, Brave) a
 - **When** the owner switches it off, **then** polling stops at once, a command already received is
   answered with `{ "error": "port closed" }`, and the badge is cleared.
 - The state is kept in `storage.local` (`portEnabled`) and survives a browser restart.
+- Every request to the bridge carries the **browser name** (`X-AiShell-Browser`), the product and
+  its version (`X-AiShell-Product`, e.g. `Vivaldi 7.8`), and a random **instance id**
+  (`X-AiShell-Instance`, made once and kept in `storage.local`). The name defaults to the product in
+  lower case: `firefox` (from `runtime.getBrowserInfo`), `vivaldi` (its tabs carry `vivExtData`; a
+  hypothesis, Vivaldi otherwise reports itself as Google Chrome), `edge`, `opera`, `brave`, `chrome`,
+  else `chromium`. The owner can rename it in the popup (letters, digits, `-`, `_`; at most 32).
+- When the bridge answers `409` (another live browser holds the name), the badge shows `!` (red) and
+  the popup says so; the extension retries every 10 s.
 - The Chromium service worker may be stopped by the browser; an `alarms` tick every 30 s restarts the
   poll loop while the port is on.
 
@@ -57,13 +66,14 @@ HTTP endpoints:
 
 | Endpoint | Caller | Behaviour |
 | --- | --- | --- |
-| `GET /next` | extension | Next queued command, or `204` after 25 s. |
+| `GET /next` | extension | Next command for this browser, or `204` after 25 s; `409` when another instance holds the browser name. |
 | `POST /result` | extension | `{ id, result }` for a command. |
-| `POST /cmd` | agent | Queue a command and wait for its result: `bridgeTimeout` seconds (default 120), a field the bridge removes before the command goes on. A command's own `timeout` (ms to wait for an element) passes through untouched. |
-| `POST /ask` | extension | Start an ask job `{ prompt, context }`; answers `{ job }`. |
+| `POST /cmd` | agent | Queue a command for a browser and wait for its result: `bridgeTimeout` seconds (default 120) and `browser` (§4.1), fields the bridge removes before the command goes on. A command's own `timeout` (ms to wait for an element) passes through untouched. |
+| `POST /ask` | extension | Start an ask job `{ prompt, context }` for the asking browser; answers `{ job }`. |
 | `GET /ask/<job>?from=<n>` | extension | Events of the job from index `n`, and whether it has finished. |
 | `POST /ask/<job>/cancel` | extension | Stop the job. |
-| `GET /status` | anyone with the header | `{ ok, extension: <seconds since last poll or null> }`. |
+| `GET /status` | anyone with the header | `{ ok, version, extension: <seconds since the last poll of any browser, or null>, browsers }`. |
+| `GET /browsers` | anyone with the header | `{ browsers: [{ name, product, idle }] }`: the connected browsers, `idle` seconds since each last polled. |
 
 Every request must carry `X-AiShell: 1`; a request carrying an `Origin` must come from a
 `chrome-extension://` or `moz-extension://` origin. Web pages cannot add the header without a CORS
@@ -72,6 +82,21 @@ loopback interface only. It does not defend against other local processes: anyth
 owner can already do what an ask job does.
 
 A command not picked up within its timeout answers `{ "error": "timeout: is the port switched on?" }`.
+
+### 4.1 Browser targeting
+
+- A browser is **connected** while it has polled within the last 60 s. Each has its own queue; a
+  command goes to exactly one browser and never to another.
+- **Given** `browser` names a connected browser, **then** the command goes to it. **Given** it names
+  none that is connected, **then** the answer is `{ error: "browser <name> is not connected; connected:
+  <names>" }` at once.
+- **Given** no `browser` and exactly one connected browser, **then** the command goes to it.
+  **Given** several, **then** the answer is `{ error: "several browsers are connected (<names>): say
+  which one with browser" }` at once. **Given** none, **then** the command waits for the first browser
+  to poll, until its timeout.
+- An ask job runs for the browser that asked: its agent's commands go there unless they name another
+  (`AISHELL_BROWSER` in the agent's environment, `aishell mcp --browser`).
+- The CLI takes `--browser <name>` for `send` and `shot`; `aishell browsers` lists the connected ones.
 
 ## 5. Commands
 
@@ -111,10 +136,25 @@ Every executed command is appended to the step log of its tab (last 60 entries k
 
 `aishell mcp` speaks the Model Context Protocol (JSON-RPC 2.0, one message per line on stdio). It
 answers `initialize` (echoing the client's `protocolVersion` when it is one of `2024-11-05`,
-`2025-03-26`, `2025-06-18`, `2025-11-25`, else the newest), `tools/list`, `tools/call` and `ping`, and
-ignores notifications. Each §5 command is one tool named `browser_<cmd>`, its input schema derived from
-the same table. `browser_screenshot` returns an `image` content item; other tools return their result
-as JSON text. A result carrying `error` is returned with `isError: true`.
+`2025-03-26`, `2025-06-18`, `2025-11-25`, else the newest), `tools/list`, `tools/call`,
+`resources/list`, `resources/read` and `ping`, and ignores notifications.
+
+The server **advertises what it offers**, so an agent needs no other documentation:
+
+- `initialize` answers `serverInfo { name: "aishell", version }`, capabilities `tools` and
+  `resources`, and `instructions`: what the bridge is, that the owner sees every step and must have
+  the port on, how tabs and browsers are targeted, the browsers connected at that moment, the
+  commands in one line each, and the house rules of ask jobs (no passwords, payments, purchases,
+  deletions or messages to others without the owner).
+- Tools: each §5 command is one tool named `browser_<cmd>`, its input schema derived from the same
+  table plus the optional `tab`, `say` and `browser`; `aishell_browsers` lists the connected browsers;
+  `aishell_status` answers the bridge status (§4).
+- Resources: `aishell://guide` (the instructions, Markdown), `aishell://commands` (the command table,
+  JSON), `aishell://browsers` (the connected browsers, JSON).
+
+`browser_screenshot` returns an `image` content item; other tools return their result as JSON text. A
+result carrying `error` is returned with `isError: true`. `--browser <name>` sets the browser used when
+a tool call names none.
 
 ## 7. Ask AI
 

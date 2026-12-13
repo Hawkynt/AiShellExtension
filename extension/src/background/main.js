@@ -1,5 +1,6 @@
 // Background entry: wires the port, the popup's menu actions and the keep-alive alarm.
-import { api, settings } from './platform.js';
+import { api, settings, identity } from './platform.js';
+import { validName } from '../domain/identity.js';
 import { ensureLoop, stopLoop, setBadge } from './port.js';
 import { makePermanent, saveMarkdown } from './handoff.js';
 
@@ -13,7 +14,15 @@ const actions = {
   async state() {
     const s = await settings();
     const { bridgeState = 'off' } = await api.storage.session.get('bridgeState');
-    return { ...s, bridgeState: s.portEnabled ? bridgeState : 'off' };
+    return { ...s, bridgeState: s.portEnabled ? bridgeState : 'off', identity: await identity() };
+  },
+  async setBrowserName({ name }) {
+    const n = String(name ?? '').trim();
+    if (n && !validName(n)) return { error: 'letters, digits, - and _ only, at most 32' };
+    await api.storage.local.set({ browserName: n });
+    stopLoop();
+    setTimeout(ensureLoop, 100);
+    return { ok: true };
   },
   async setPort({ on }) {
     await api.storage.local.set({ portEnabled: !!on });

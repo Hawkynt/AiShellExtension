@@ -1,14 +1,13 @@
 // The port (spec §3): while it is switched on, long-poll the bridge and run what it sends.
-import { api, settings, sleep } from './platform.js';
+import { api, settings, sleep, bridgeHeaders } from './platform.js';
 import { execute } from './executor.js';
 
 let running = false;
 let current = null;
 
-const HEADERS = { 'X-AiShell': '1', 'Content-Type': 'application/json' };
 
 export async function setBadge(state) {
-  const look = { on: ['ON', '#2E7D32'], waiting: ['…', '#E8833A'], off: ['', '#000000'] }[state];
+  const look = { on: ['ON', '#2E7D32'], waiting: ['…', '#E8833A'], conflict: ['!', '#C62828'], off: ['', '#000000'] }[state];
   await api.action.setBadgeText({ text: look[0] });
   await api.action.setBadgeBackgroundColor({ color: look[1] });
   await api.storage.session.set({ bridgeState: state });
@@ -32,8 +31,10 @@ async function loop() {
     if (!s.portEnabled) break;
     const base = `http://127.0.0.1:${s.bridgePort}`;
     current = new AbortController();
+    const HEADERS = await bridgeHeaders();
     try {
       const r = await fetch(`${base}/next`, { headers: HEADERS, signal: current.signal });
+      if (r.status === 409) { await setBadge('conflict'); await sleep(10000); continue; }
       await setBadge('on');
       if (r.status === 200) {
         const cmd = await r.json();

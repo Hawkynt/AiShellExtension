@@ -19,6 +19,9 @@ hr { border: 0; border-top: 1px solid var(--line); margin: 6px 0; }
 .dot.on { background: var(--ok); } .dot.waiting { background: var(--accent); }
 .foot { display: flex; align-items: center; gap: 6px; padding: 6px 14px 4px; color: var(--muted); font-size: 11px; }
 .foot input { width: 64px; font: inherit; padding: 1px 4px; }
+.foot label { display: inline-flex; align-items: center; gap: 4px; white-space: nowrap; }
+.foot #browser-name { width: 96px; }
+.dot.conflict { background: #C62828; }
 .status { padding: 4px 14px; color: var(--accent); font-size: 12px; min-height: 0; }
 .status:empty { display: none; }
 

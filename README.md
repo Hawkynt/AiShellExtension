@@ -41,7 +41,10 @@ conversations you started in a temporary chat and then decided to keep.
   touched element is outlined.
 - **Ask AI from the browser** — type a request in the *Ask AI* window; your local agent (Claude Code by
   default, any command you like) carries it out in the current tab while you watch.
-- **MCP server** — `aishell mcp` gives Claude Code or any MCP client a `browser_*` tool per command.
+- **Several browsers, one bridge** — Vivaldi, Firefox, Chrome, Edge … connect at the same time, each
+  under its own name; an agent says which one to act in.
+- **MCP server** — `aishell mcp` gives Claude Code or any MCP client a `browser_*` tool per command,
+  and describes itself: what it can do, the rules, and which browsers are connected right now.
 - **Make a temporary chat permanent** — reads a ChatGPT *Temporary Chat* or a Claude *incognito* chat
   and replays it in a normal chat, one exchange at a time: your question with its files goes in again,
   and the AI reproduces its old answer itself — re-running the code that drew charts and wrote files.
@@ -79,6 +82,8 @@ python3 aishell.py serve                    # 1. start the bridge
 python3 aishell.py send '{"cmd":"navigate","url":"https://example.org"}'
 python3 aishell.py send '{"cmd":"inspect"}'
 python3 aishell.py shot page.png
+python3 aishell.py browsers                 # which browsers are connected
+python3 aishell.py send --browser firefox '{"cmd":"tabs"}'   # needed when several are
 ```
 
 Give Claude Code the browser as tools (it starts its own bridge when none is running):
@@ -102,6 +107,8 @@ here…** and type, for example, *"summarize this page and open the first link a
 |---|---|---|
 | Port on/off | toolbar menu | off |
 | Bridge port | toolbar menu (footer) and `aishell.py --port` / `AISHELL_PORT` | `8765` |
+| Browser name | toolbar menu (footer); agents pick a browser by it | the product: `vivaldi`, `firefox`, … |
+| Default browser of an agent | `aishell.py mcp --browser <name>` / `AISHELL_BROWSER` | the only connected one |
 | Agent for *Ask AI* | `AISHELL_AGENT` environment variable of `aishell.py serve`: a shell command that reads the request on stdin and writes its answer to stdout | `claude -p` with only the aishell MCP tools allowed |
 
 Commands (`{"cmd": …}`) and their arguments are listed in [docs/SPEC.md §5](docs/SPEC.md); every

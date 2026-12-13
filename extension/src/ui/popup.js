@@ -11,7 +11,7 @@ const send = (msg) => (demo ? Promise.resolve({ ok: true }) : api.runtime.sendMe
 
 async function load() {
   const state = demo
-    ? { portEnabled: true, bridgeState: 'on', bridgePort: 8765 }
+    ? { portEnabled: true, bridgeState: 'on', bridgePort: 8765, identity: { name: 'vivaldi', product: 'Vivaldi' } }
     : await send({ type: 'state' });
   const [tab] = demo
     ? [{ id: 1, url: 'https://chatgpt.com/?temporary-chat=true' }]
@@ -23,8 +23,13 @@ async function load() {
     ? 'On — local agents may steer this browser'
     : 'Off — no agent can reach this browser';
   $('dot').className = `dot ${state.bridgeState}`;
-  $('bridge').textContent = { on: 'Bridge connected', waiting: 'Waiting for aishell serve…', off: 'Bridge not used' }[state.bridgeState];
+  $('bridge').textContent = {
+    on: 'Bridge connected', waiting: 'Waiting for aishell serve…', off: 'Bridge not used',
+    conflict: `Another browser uses the name ${state.identity.name}: rename this one`,
+  }[state.bridgeState];
   $('bridge-port').value = state.bridgePort;
+  $('browser-name').value = state.identity.name;
+  $('browser-name').title = `${state.identity.product} — name on the bridge`;
 
   const provider = tab && providerFor(tab.url);
   $('permanent').disabled = $('save').disabled = !provider;
@@ -37,6 +42,11 @@ async function load() {
 
   $('port').onclick = async () => { await send({ type: 'setPort', on: !state.portEnabled }); load(); };
   $('bridge-port').onchange = async (e) => { await send({ type: 'setBridgePort', port: e.target.value }); load(); };
+  $('browser-name').onchange = async (e) => {
+    const r = await send({ type: 'setBrowserName', name: e.target.value });
+    $('status').textContent = r?.error ?? '';
+    load();
+  };
   $('ask').onclick = async () => {
     if (demo) return;
     await api.windows.create({ url: api.runtime.getURL(`src/ui/ask.html?tab=${tab?.id ?? ''}`), type: 'popup', width: 440, height: 620 });
