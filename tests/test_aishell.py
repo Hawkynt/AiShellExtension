@@ -1,6 +1,8 @@
 """Bridge behaviour (spec §4, §6, §7). Run: python3 -m unittest discover -s tests"""
 import io
 import json
+import shutil
+import tempfile
 import sys
 import threading
 import time
@@ -240,9 +242,40 @@ class AskTests(unittest.TestCase):
         self.assertIn("summarize this", p)
         self.assertIn("https://x.y/", p)
 
+    def test_given_claude_outside_path_when_looked_up_then_its_install_place_is_used(self):
+        home = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, home)
+        exe = home / ".local" / "bin" / "claude"
+        exe.parent.mkdir(parents=True)
+        exe.write_text("#!/bin/sh\n")
+        exe.chmod(0o755)
+        self.assertEqual(aishell.find_claude(path=str(home / "empty"), home=home), str(exe))
+
+    def test_given_claude_on_path_when_looked_up_then_path_wins(self):
+        home = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, home)
+        for d in ("bin", ".local/bin"):
+            exe = home / d / "claude"
+            exe.parent.mkdir(parents=True)
+            exe.write_text("#!/bin/sh\n")
+            exe.chmod(0o755)
+        self.assertEqual(aishell.find_claude(path=str(home / "bin"), home=home), str(home / "bin" / "claude"))
+
+    def test_given_no_claude_when_looked_up_then_none(self):
+        home = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, home)
+        self.assertIsNone(aishell.find_claude(path=str(home), home=home))
+
+    def test_given_an_agent_that_cannot_start_then_the_job_says_so_and_names_the_way_out(self):
+        job = aishell.AskJob([str(Path(tempfile.gettempdir()) / "aishell-no-such-agent")], "x")
+        kinds = [(e["kind"], e["text"]) for e in job.events]
+        self.assertEqual(kinds[-1], ("done", "agent did not start"))
+        self.assertIn("AISHELL_AGENT", kinds[0][1])
+
     def test_the_default_agent_is_claude_with_only_the_aishell_tools(self):
         argv = aishell.default_agent_argv(8765)
-        self.assertEqual(argv[:2], ["claude", "-p"])
+        self.assertEqual(Path(argv[0]).name, "claude")
+        self.assertEqual(argv[1], "-p")
         self.assertIn("--strict-mcp-config", argv)
         self.assertEqual(argv[argv.index("--allowedTools") + 1], "mcp__aishell")
         cfg = json.loads(argv[argv.index("--mcp-config") + 1])

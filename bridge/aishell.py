@@ -20,6 +20,7 @@ import json
 import os
 from collections import deque
 import shlex
+import shutil
 import subprocess
 import sys
 import threading
@@ -118,10 +119,22 @@ def ask_prompt(prompt, context):
     return f"{where}{prompt}"
 
 
+def find_claude(path=None, home=None):
+    """claude on PATH, else in its usual install places (a service sees only a minimal PATH)."""
+    found = shutil.which("claude", path=path)
+    if found:
+        return found
+    home = Path(home) if home else Path.home()
+    for place in (home / ".local" / "bin" / "claude", home / ".claude" / "local" / "claude"):
+        if place.is_file() and os.access(place, os.X_OK):
+            return str(place)
+    return None
+
+
 def default_agent_argv(port, browser=None):
     args = [str(Path(__file__).resolve()), "mcp", "--port", str(port)] + (["--browser", browser] if browser else [])
     mcp = {"mcpServers": {"aishell": {"command": sys.executable, "args": args}}}
-    return ["claude", "-p", "--output-format", "stream-json", "--verbose", "--strict-mcp-config",
+    return [find_claude() or "claude", "-p", "--output-format", "stream-json", "--verbose", "--strict-mcp-config",
             "--mcp-config", json.dumps(mcp), "--allowedTools", "mcp__aishell", "--append-system-prompt", ASK_INSTRUCTIONS]
 
 
@@ -166,8 +179,11 @@ class AskJob:
                                          env=env)
         except OSError as e:
             self.proc = None
-            self._add({"kind": "error", "text": f"cannot start the agent: {e}"})
-            self._finish(None)
+            self._add({"kind": "error", "text": f"cannot start the agent: {e} (install Claude Code, or set AISHELL_AGENT"
+                                                f" for the bridge to the agent command to use)"})
+            self._add({"kind": "done", "text": "agent did not start"})
+            with self.lock:
+                self.done = True
             return
         threading.Thread(target=self._feed, args=(prompt,), daemon=True).start()
         self.stderr_reader = threading.Thread(target=self._drain_stderr, daemon=True)
