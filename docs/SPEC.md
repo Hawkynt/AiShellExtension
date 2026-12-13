@@ -42,8 +42,9 @@ A browser extension for Chromium-based browsers (Vivaldi, Chrome, Edge, Brave) a
 - Every request to the bridge carries the **browser name** (`X-AiShell-Browser`), the product and
   its version (`X-AiShell-Product`, e.g. `Vivaldi 7.8`), and a random **instance id**
   (`X-AiShell-Instance`, made once and kept in `storage.local`). The name defaults to the product in
-  lower case: `firefox` (from `runtime.getBrowserInfo`), `vivaldi` (its tabs carry `vivExtData`; a
-  hypothesis, Vivaldi otherwise reports itself as Google Chrome), `edge`, `opera`, `brave`, `chrome`,
+  lower case: `firefox` (from `runtime.getBrowserInfo`), `vivaldi` (only older Vivaldi versions
+  mark their tabs with `vivExtData`; current ones carry no marker an extension can read and report
+  themselves as Google Chrome, checked 2026-12-13 — there the owner renames the browser), `edge`, `opera`, `brave`, `chrome`,
   else `chromium`. The owner can rename it in the popup (letters, digits, `-`, `_`; at most 32).
 - When the bridge answers `409` (another live browser holds the name), the badge shows `!` (red) and
   the popup says so; the extension retries every 10 s.
