@@ -176,7 +176,10 @@ a tool call names none.
 - The bridge runs the **agent command** with the prompt on stdin. Default:
   `claude -p --output-format stream-json --verbose --strict-mcp-config --mcp-config <aishell mcp>
   --allowedTools mcp__aishell --append-system-prompt <browser instructions>`. The environment variable
-  `AISHELL_AGENT` replaces it (a shell command line; it receives the prompt on stdin and its stdout is
+  The default agent runs in Claude Code's permission mode `auto` (`--permission-mode`): a headless agent
+  cannot ask the owner, and in `auto` every action outside the allow list is judged by Claude Code's own
+  safety check instead of being refused. `AISHELL_PERMISSION_MODE` picks another mode (`dontAsk` keeps
+  the agent to the allow list). `AISHELL_AGENT` replaces it (a shell command line; it receives the prompt on stdin and its stdout is
   shown line by line).
 - `claude` is looked up on `PATH`, then in its usual install places `~/.local/bin/claude` and
   `~/.claude/local/claude` (on Windows with an extension from `PATHEXT`, e.g. `claude.exe`): a bridge started as a service sees only a minimal `PATH`. When no agent can
