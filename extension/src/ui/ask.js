@@ -3,8 +3,7 @@ const api = globalThis.browser ?? globalThis.chrome;
 const demo = !api?.runtime?.id;
 const $ = (id) => document.getElementById(id);
 let context = {};
-let job = null;
-let last = null; // the window's previous job: the next request continues its conversation (spec §7)
+let job = null; // the window's conversation (spec §7): its live job, or the ended one the next request continues
 
 function add(kind, text) {
   const div = document.createElement('div');
@@ -30,19 +29,22 @@ async function refresh() {
   $('closed').hidden = s.portEnabled;
 }
 
+function setBusy(busy) {
+  $('stop').hidden = !busy;
+}
+
 async function follow(id) {
   let seen = 0;
   for (;;) {
     let r;
     try { r = await bridge(`/ask/${id}?from=${seen}`); } catch { add('error', 'Lost the bridge.'); break; }
-    for (const e of r.events) add(e.kind, e.text);
+    for (const e of r.events) add(e.kind === 'turn' ? 'done' : e.kind, e.text);
     seen += r.events.length;
+    if (id === job) setBusy(r.busy);
     if (r.done) break;
     await new Promise((res) => setTimeout(res, 400));
   }
-  job = null;
-  $('stop').hidden = true;
-  $('go').disabled = false;
+  if (id === job) setBusy(false);
 }
 
 async function init() {
@@ -65,19 +67,17 @@ async function init() {
   $('prompt').addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); $('form').requestSubmit(); } });
   $('form').onsubmit = async (e) => {
     e.preventDefault();
-    if (demo || job) return;
+    if (demo) return;
     const prompt = $('prompt').value.trim();
     if (!prompt) return;
     add('user', prompt);
     $('prompt').value = '';
     try {
-      const r = await bridge('/ask', last === null ? { prompt, context } : { prompt, context, after: last });
+      // While the agent works, the request goes to it at once; an ended conversation is continued.
+      const r = await bridge(job === null ? '/ask' : `/ask/${job}/say`, { prompt, context });
       if (r.error) { add('error', r.error); return; }
-      job = r.job;
-      last = r.job;
-      $('go').disabled = true;
-      $('stop').hidden = false;
-      follow(job);
+      setBusy(true);
+      if (r.job !== job) { job = r.job; follow(job); }
     } catch {
       add('error', 'The bridge is not running. Start it with: python3 aishell.py serve');
     }
