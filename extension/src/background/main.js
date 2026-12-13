@@ -1,5 +1,6 @@
 // Background entry: wires the port, the popup's menu actions and the keep-alive alarm.
-import { api, settings } from './platform.js';
+import { api, settings, identity } from './platform.js';
+import { validName } from '../domain/identity.js';
 import { ensureLoop, stopLoop, setBadge } from './port.js';
 import { makePermanent, saveMarkdown } from './handoff.js';
 
@@ -13,7 +14,15 @@ const actions = {
   async state() {
     const s = await settings();
     const { bridgeState = 'off' } = await api.storage.session.get('bridgeState');
-    return { ...s, bridgeState: s.portEnabled ? bridgeState : 'off' };
+    return { ...s, bridgeState: s.portEnabled ? bridgeState : 'off', identity: await identity() };
+  },
+  async setBrowserName({ name }) {
+    const n = String(name ?? '').trim();
+    if (n && !validName(n)) return { error: 'letters, digits, - and _ only, at most 32' };
+    await api.storage.local.set({ browserName: n });
+    stopLoop();
+    setTimeout(ensureLoop, 100);
+    return { ok: true };
   },
   async setPort({ on }) {
     await api.storage.local.set({ portEnabled: !!on });
@@ -29,17 +38,26 @@ const actions = {
     return { ok: true };
   },
   async makePermanent({ tabId }) {
-    try { return await makePermanent(tabId); } catch (e) { await report(tabId, e.message); return { error: e.message }; }
+    const keepAlive = setInterval(() => api.runtime.getPlatformInfo(), 20000); // a replay outlasts the idle timeout
+    try {
+      const r = await makePermanent(tabId);
+      if (r.notice) await report(tabId, r.notice);
+      return r;
+    } catch (e) { await report(tabId, e.message); return { error: e.message }; } finally { clearInterval(keepAlive); }
   },
   async saveMarkdown({ tabId }) {
-    try { return await saveMarkdown(tabId); } catch (e) { await report(tabId, e.message); return { error: e.message }; }
+    try {
+      const r = await saveMarkdown(tabId);
+      if (r.notice) await report(tabId, r.notice.replace('Copied the text only; images and files', 'Saved what the screen shows; the original text'));
+      return r;
+    } catch (e) { await report(tabId, e.message); return { error: e.message }; }
   },
 };
 
 api.runtime.onMessage.addListener((msg, sender, sendResponse) => {
   const fn = msg && sender.id === api.runtime.id && Object.hasOwn(actions, msg.type) ? actions[msg.type] : null;
   if (!fn) return false;
-  fn(msg).then(sendResponse, (e) => sendResponse({ error: String(e) }));
+  fn(msg, sender).then(sendResponse, (e) => sendResponse({ error: String(e) }));
   return true;
 });
 

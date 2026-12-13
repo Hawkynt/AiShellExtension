@@ -2,10 +2,39 @@
 // return promises in Manifest V3.
 export const api = globalThis.browser ?? globalThis.chrome;
 
-export const DEFAULTS = { portEnabled: false, bridgePort: 8765 };
+import { productOf, defaultName } from '../domain/identity.js';
+
+export const DEFAULTS = { portEnabled: false, bridgePort: 8765, browserName: '' };
 
 export async function settings() {
   return { ...DEFAULTS, ...(await api.storage.local.get(Object.keys(DEFAULTS))) };
+}
+
+let product = null;
+
+/** This browser on the bridge (spec §3): { name, product, instance }. */
+export async function identity() {
+  if (!product) {
+    const facts = {
+      info: await api.runtime.getBrowserInfo?.().catch(() => null),
+      brands: globalThis.navigator?.userAgentData?.brands,
+      brave: !!globalThis.navigator?.brave,
+      vivaldi: (await api.tabs.query({}).catch(() => [])).some((t) => 'vivExtData' in t),
+    };
+    product = productOf(facts);
+  }
+  const s = await settings();
+  let { instanceId } = await api.storage.local.get('instanceId');
+  if (!instanceId) {
+    instanceId = crypto.randomUUID();
+    await api.storage.local.set({ instanceId });
+  }
+  return { name: defaultName(product, s.browserName), product: product.label, productId: product.id, instance: instanceId };
+}
+
+export async function bridgeHeaders() {
+  const id = await identity();
+  return { 'X-AiShell': '1', 'Content-Type': 'application/json', 'X-AiShell-Browser': id.name, 'X-AiShell-Product': id.product, 'X-AiShell-Instance': id.instance };
 }
 
 export const sleep = (ms) => new Promise((r) => setTimeout(r, ms));

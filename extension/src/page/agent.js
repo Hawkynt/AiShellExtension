@@ -1,9 +1,10 @@
 // Page agent (spec §5): injected on demand, runs one element command at a time and shows what happens — a step
 // log panel and an orange outline on the element it touches. Classic script; injecting it twice is harmless.
 (() => {
-  if (window.__aishellAgent || window !== window.top) return;
-  window.__aishellAgent = true;
   const rt = (globalThis.browser ?? globalThis.chrome).runtime;
+  // step aside only for a copy whose extension instance still lives; one left by a reloaded extension is dead
+  if (window !== window.top || window.__aishellAgent?.()) return;
+  window.__aishellAgent = () => { try { return !!rt.id; } catch { return false; } };
   const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   let panel;
 
@@ -79,6 +80,32 @@
         headings: [...document.querySelectorAll('h1,h2,h3')].filter(visible).map((h) => h.innerText.trim()).slice(0, 12),
         text: document.body.innerText.slice(0, cmd.chars ?? 1500),
       } };
+    },
+    async outline(cmd) {
+      const root = cmd.selector ? document.querySelector(cmd.selector) : (document.querySelector('main') || document.body);
+      if (!root) throw new Error(`not found: ${cmd.selector}`);
+      const limit = cmd.limit ?? 400;
+      const maxDepth = cmd.depth ?? 12;
+      let count = 0;
+      const walk = (el, depth) => {
+        if (count >= limit) return null;
+        count += 1;
+        const node = { tag: el.tagName.toLowerCase() };
+        if (el.id) node.id = el.id;
+        if (typeof el.className === 'string' && el.className) node.cls = el.className.slice(0, 100);
+        const attrs = [...el.attributes].filter((a) => /^(data-|role$|aria-label$)/.test(a.name)).map((a) => `${a.name}=${a.value.slice(0, 40)}`);
+        if (attrs.length) node.attrs = attrs;
+        node.len = (el.textContent || '').length;
+        if (depth < maxDepth) {
+          const kids = [...el.children].filter((c) => !/^(script|style|svg|path|noscript|template)$/i.test(c.tagName)).map((c) => walk(c, depth + 1)).filter(Boolean);
+          if (kids.length) node.kids = kids;
+        } else if (el.children.length) {
+          node.more = el.children.length;
+        }
+        return node;
+      };
+      const value = walk(root, 0);
+      return { ok: true, value, truncated: count >= limit };
     },
     async text(cmd) {
       const el = cmd.selector ? document.querySelector(cmd.selector) : document.body;

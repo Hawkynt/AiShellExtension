@@ -2,10 +2,11 @@
 """aishell - the local bridge between AI agents and the AI Shell browser extension (docs/SPEC.md §4-§7).
 
   aishell.py serve                       start the bridge on 127.0.0.1:8765
-  aishell.py send '{"cmd":"tabs"}'       run one command in the browser, print the result
-  aishell.py shot out.png                screenshot of the active tab
+  aishell.py browsers                    the browsers connected to the bridge
+  aishell.py send '{"cmd":"tabs"}'       run one command in the browser, print the result (--browser NAME)
+  aishell.py shot out.png                screenshot of the active tab (--browser NAME)
   aishell.py mcp                         MCP server on stdio (claude mcp add aishell -- python3 aishell.py mcp)
-  aishell.py ask 'what is on this page?' run an ask job from the terminal
+  aishell.py ask 'what is on this page?' run an ask job from the terminal (--browser NAME)
   aishell.py commands                    the command table as JSON
 
 The extension connects only while its port is switched on. Requests must carry `X-AiShell: 1`; a request
@@ -17,7 +18,7 @@ import base64
 import itertools
 import json
 import os
-import queue
+from collections import deque
 import shlex
 import subprocess
 import sys
@@ -30,7 +31,9 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 DEFAULT_PORT = 8765
+VERSION = "1.1.0"
 POLL_SECONDS = 25
+LIVE_SECONDS = 60
 EXTENSION_ORIGINS = ("chrome-extension://", "moz-extension://")
 MCP_VERSIONS = ("2024-11-05", "2025-03-26", "2025-06-18", "2025-11-25")
 
@@ -59,6 +62,7 @@ COMMANDS = {
     "close": _command("Close the target tab."),
     "screenshot": _command("Screenshot (PNG) of the visible part of the target tab."),
     "inspect": _command("Summary of the page: fields, buttons, links, headings and visible text.", {"chars": "number"}),
+    "outline": _command("Structure of the page (or of an element) without its text: tags, ids, classes, data/role/aria attributes and text lengths.", {"selector": "string", "depth": "number", "limit": "number"}),
     "text": _command("Inner text of an element (CSS selector) or of the whole page.", {"selector": "string"}),
     "click": _on_element("Click an element found by CSS selector or by its exact visible text."),
     "fill": _on_element("Replace the value of an input or textarea.", {"value": "string"}, ["value"]),
@@ -114,8 +118,9 @@ def ask_prompt(prompt, context):
     return f"{where}{prompt}"
 
 
-def default_agent_argv(port):
-    mcp = {"mcpServers": {"aishell": {"command": sys.executable, "args": [str(Path(__file__).resolve()), "mcp", "--port", str(port)]}}}
+def default_agent_argv(port, browser=None):
+    args = [str(Path(__file__).resolve()), "mcp", "--port", str(port)] + (["--browser", browser] if browser else [])
+    mcp = {"mcpServers": {"aishell": {"command": sys.executable, "args": args}}}
     return ["claude", "-p", "--output-format", "stream-json", "--verbose", "--strict-mcp-config",
             "--mcp-config", json.dumps(mcp), "--allowedTools", "mcp__aishell", "--append-system-prompt", ASK_INSTRUCTIONS]
 
@@ -151,12 +156,14 @@ def interpret_line(line):
 
 
 class AskJob:
-    def __init__(self, argv_or_shell, prompt):
+    def __init__(self, argv_or_shell, prompt, browser=None):
         self.events, self.done, self.lock = [], False, threading.Lock()
         shell = isinstance(argv_or_shell, str)
+        env = {**os.environ, **({"AISHELL_BROWSER": browser} if browser else {})}
         try:
             self.proc = subprocess.Popen(argv_or_shell, shell=shell, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
-                                         stderr=subprocess.PIPE, text=True, cwd=str(Path.home()), start_new_session=True)
+                                         stderr=subprocess.PIPE, text=True, cwd=str(Path.home()), start_new_session=True,
+                                         env=env)
         except OSError as e:
             self.proc = None
             self._add({"kind": "error", "text": f"cannot start the agent: {e}"})
@@ -212,48 +219,93 @@ class AskJob:
 # The bridge (spec §4)
 
 class Bridge:
+    """Queues commands per browser (spec §4.1) and runs ask jobs."""
+
     def __init__(self, port=DEFAULT_PORT, agent_command=None):
         self.port = port
         self.agent_command = agent_command if agent_command is not None else os.environ.get("AISHELL_AGENT")
-        self.pending = queue.Queue()
-        self.results, self.cv = {}, threading.Condition()
+        self.cv = threading.Condition()
+        self.queues, self.anyone = {}, deque()  # per browser name; commands for whoever polls first
+        self.seen = {}  # name -> {"product", "instance", "last"}
+        self.results = {}
         self.ids = itertools.count(1)
         self.jobs, self.job_ids = {}, itertools.count(1)
         self.last_poll = None
 
+    def _live(self):
+        now = time.monotonic()
+        return sorted(n for n, b in self.seen.items() if now - b["last"] <= LIVE_SECONDS)
+
+    def _route(self, browser):
+        live = self._live()
+        if browser:
+            if browser not in live:
+                return None, f"browser {browser} is not connected; connected: {', '.join(live) or 'none'}"
+            return self.queues.setdefault(browser, deque()), None
+        if len(live) > 1:
+            return None, f"several browsers are connected ({', '.join(live)}): say which one with browser"
+        return (self.queues.setdefault(live[0], deque()) if live else self.anyone), None
+
     def submit(self, cmd, timeout=120):
+        cmd = dict(cmd)
+        browser = cmd.pop("browser", None)
         error = validate(cmd)
         if error:
             return {"error": error}
-        cmd = {**cmd, "id": next(self.ids)}
-        self.pending.put(cmd)
+        cmd["id"] = next(self.ids)
         with self.cv:
+            q, error = self._route(browser)
+            if error:
+                return {"error": error}
+            q.append(cmd)
+            self.cv.notify_all()
             if not self.cv.wait_for(lambda: cmd["id"] in self.results, timeout):
+                if cmd in q:
+                    q.remove(cmd)
                 return {"error": "timeout: is the port switched on?"}
             return self.results.pop(cmd["id"])
 
-    def next(self, timeout=POLL_SECONDS):
-        self.last_poll = time.monotonic()
-        try:
-            return self.pending.get(timeout=timeout)
-        except queue.Empty:
-            return None
-        finally:
+    def next(self, name="browser", product="", instance="", timeout=None):
+        """The next command for this browser; None after the poll time; "conflict" when the name is taken."""
+        timeout = POLL_SECONDS if timeout is None else timeout
+        with self.cv:
+            held = self.seen.get(name)
+            if held and held["instance"] != instance and name in self._live():
+                return "conflict"
+            self.seen[name] = {"product": product, "instance": instance, "last": time.monotonic()}
             self.last_poll = time.monotonic()
+            mine = self.queues.setdefault(name, deque())
+            try:
+                if self.cv.wait_for(lambda: mine or self.anyone, timeout):
+                    return (mine or self.anyone).popleft()
+                return None
+            finally:
+                self.seen[name]["last"] = self.last_poll = time.monotonic()
 
     def done(self, cid, result):
         with self.cv:
             self.results[cid] = result
             self.cv.notify_all()
 
-    def ask(self, prompt, context):
-        argv = self.agent_command or default_agent_argv(self.port)
+    def queued(self):
+        with self.cv:
+            return len(self.anyone) + sum(len(q) for q in self.queues.values())
+
+    def ask(self, prompt, context, browser=None):
+        argv = self.agent_command or default_agent_argv(self.port, browser)
         job_id = str(next(self.job_ids))
-        self.jobs[job_id] = AskJob(argv, ask_prompt(prompt, context))
+        self.jobs[job_id] = AskJob(argv, ask_prompt(prompt, context), browser)
         return job_id
 
+    def browsers(self):
+        with self.cv:
+            now = time.monotonic()
+            return [{"name": n, "product": self.seen[n]["product"], "idle": round(now - self.seen[n]["last"], 1)} for n in self._live()]
+
     def status(self):
-        return {"ok": True, "extension": None if self.last_poll is None else round(time.monotonic() - self.last_poll, 1)}
+        return {"ok": True, "version": VERSION,
+                "extension": None if self.last_poll is None else round(time.monotonic() - self.last_poll, 1),
+                "browsers": self.browsers()}
 
 
 def make_handler(bridge):
@@ -297,8 +349,13 @@ def make_handler(bridge):
             parts = url.path.strip("/").split("/")
             if url.path == "/status" and self._allowed():
                 return self._json(200, bridge.status())
+            if url.path == "/browsers" and self._allowed():
+                return self._json(200, {"browsers": bridge.browsers()})
             if url.path == "/next" and self._allowed():
-                cmd = bridge.next()
+                h = self.headers
+                cmd = bridge.next(h.get("X-AiShell-Browser") or "browser", h.get("X-AiShell-Product") or "", h.get("X-AiShell-Instance") or "")
+                if cmd == "conflict":
+                    return self._json(409, {"error": "another browser is connected under this name"})
                 return self._json(204) if cmd is None else self._json(200, cmd)
             if len(parts) == 2 and parts[0] == "ask" and self._allowed():
                 job = bridge.jobs.get(parts[1])
@@ -313,7 +370,7 @@ def make_handler(bridge):
             parts = urllib.parse.urlsplit(self.path).path.strip("/").split("/")
             if parts == ["cmd"] and self._allowed():
                 data = self._body()
-                timeout = data.pop("timeout", 120)
+                timeout = data.pop("bridgeTimeout", 120)
                 return self._json(200, bridge.submit(data, timeout=float(timeout)))
             if parts == ["result"] and self._allowed():
                 data = self._body()
@@ -323,7 +380,7 @@ def make_handler(bridge):
                 data = self._body()
                 if not isinstance(data.get("prompt"), str) or not data["prompt"].strip():
                     return self._json(400, {"error": "prompt missing"})
-                return self._json(200, {"job": bridge.ask(data["prompt"], data.get("context"))})
+                return self._json(200, {"job": bridge.ask(data["prompt"], data.get("context"), self.headers.get("X-AiShell-Browser"))})
             if len(parts) == 3 and parts[0] == "ask" and parts[2] == "cancel" and self._allowed():
                 job = bridge.jobs.get(parts[1])
                 if job:
@@ -344,7 +401,7 @@ def make_server(bridge, port):
 # Agent side: send commands to a running bridge
 
 def send(cmd, port=DEFAULT_PORT, timeout=120):
-    req = urllib.request.Request(f"http://127.0.0.1:{port}/cmd", json.dumps({**cmd, "timeout": timeout}).encode(),
+    req = urllib.request.Request(f"http://127.0.0.1:{port}/cmd", json.dumps({**cmd, "bridgeTimeout": timeout}).encode(),
                                  {"X-AiShell": "1", "Content-Type": "application/json"})
     try:
         with urllib.request.urlopen(req, timeout=timeout + 10) as r:
@@ -353,13 +410,17 @@ def send(cmd, port=DEFAULT_PORT, timeout=120):
         return {"error": f"bridge not reachable on port {port}: {e.reason}"}
 
 
-def bridge_running(port):
+def get_json(port, path):
+    req = urllib.request.Request(f"http://127.0.0.1:{port}{path}", headers={"X-AiShell": "1"})
     try:
-        req = urllib.request.Request(f"http://127.0.0.1:{port}/status", headers={"X-AiShell": "1"})
-        with urllib.request.urlopen(req, timeout=2) as r:
-            return r.status == 200
-    except (urllib.error.URLError, OSError):
-        return False
+        with urllib.request.urlopen(req, timeout=3) as r:
+            return json.loads(r.read())
+    except (urllib.error.URLError, OSError, ValueError) as e:
+        return {"error": f"bridge not reachable on port {port}: {getattr(e, 'reason', e)}"}
+
+
+def bridge_running(port):
+    return "error" not in get_json(port, "/status")
 
 
 # ---------------------------------------------------------------------------------------------------
@@ -370,6 +431,8 @@ _COMMON = {
     "tab": {"description": 'Target tab: "active" (default), "agent" (a dedicated tab) or a numeric tab id.',
             "anyOf": [{"type": "string", "enum": ["active", "agent"]}, {"type": "integer"}]},
     "say": {"type": "string", "description": "What to show the user in the step log for this step."},
+    "browser": {"type": "string", "description": "Name of the browser to act in (see aishell_browsers); "
+                                                 "needed only when several browsers are connected."},
 }
 _ARG_DOCS = {
     "selector": "CSS selector of the element.", "text": "Exact visible text of the button, link, label or option.",
@@ -377,7 +440,22 @@ _ARG_DOCS = {
     "value": "The value to enter.", "key": "Key name as in KeyboardEvent.key.", "ms": "Milliseconds.",
     "y": "Pixels to scroll down (negative: up).", "chars": "Characters of visible text to return (default 1500).",
     "code": "JavaScript expression.", "clear": "Clear the editor first.",
+    "depth": "How many levels to descend (default 12).", "limit": "Most elements to return (default 400).",
 }
+_BRIDGE_TOOLS = [
+    {"name": "aishell_browsers", "description": "The browsers connected to the bridge: name, product, seconds idle.",
+     "inputSchema": {"type": "object", "properties": {}}},
+    {"name": "aishell_status", "description": "Bridge status: version, connected browsers, seconds since the last poll.",
+     "inputSchema": {"type": "object", "properties": {}}},
+]
+_RESOURCES = [
+    {"uri": "aishell://guide", "name": "guide", "mimeType": "text/markdown",
+     "description": "What this bridge does, how to target tabs and browsers, the commands and the house rules."},
+    {"uri": "aishell://commands", "name": "commands", "mimeType": "application/json",
+     "description": "The command table: arguments, required arguments and descriptions."},
+    {"uri": "aishell://browsers", "name": "browsers", "mimeType": "application/json",
+     "description": "The browsers connected right now."},
+]
 
 
 def tool_list():
@@ -387,12 +465,57 @@ def tool_list():
         doc = spec["doc"] + (f" Needs one of: {', '.join(spec['anyOf'])}." if spec["anyOf"] else "")
         tools.append({"name": f"browser_{name}", "description": doc,
                       "inputSchema": {"type": "object", "properties": {**props, **_COMMON}, "required": spec["required"]}})
-    return tools
+    return tools + _BRIDGE_TOOLS
+
+
+def guide(status, default_browser=None):
+    """The server's self-description (spec §6): sent as MCP instructions and as aishell://guide."""
+    browsers = (status or {}).get("browsers") or []
+    if browsers:
+        now = "\n".join(f"- {b['name']} ({b['product'] or 'unknown'})" for b in browsers)
+    else:
+        now = "- none right now: the owner has to switch the port on in the AI Shell extension menu"
+    rule = (f"Tool calls without `browser` go to `{default_browser}`." if default_browser else
+            "With one browser connected, `browser` can be left out; with several, name one in every call.")
+    commands = "\n".join(
+        f"- browser_{n}({', '.join(list(c['args']) + ['tab', 'say', 'browser'])}): {c['doc']}" for n, c in COMMANDS.items())
+    return f"""# aishell {VERSION}
+
+Steers the owner's own web browsers through the AI Shell extension. Each browser connects to this bridge
+only while the owner has its **port** switched on in the extension menu; the owner can switch it off at any
+time. Every command you run is shown to the owner in the **step log** panel of its tab, and the element you
+touch is outlined: act openly, say what you do with `say`.
+
+## Browsers connected
+
+{now}
+
+Call `aishell_browsers` for the current list. {rule}
+
+## Tabs
+
+`tab` is "active" (default: the owner's current tab), "agent" (a tab of your own, opened on demand) or a
+numeric id from `browser_tabs`. Prefer the agent tab for your own browsing, so the owner keeps theirs.
+
+## Commands
+
+{commands}
+
+Elements are found by `selector` (CSS) or `text` (exact visible text). Look before acting: `browser_inspect`
+(fields, buttons, links, text) or `browser_screenshot`. `browser_eval` is subject to the page's CSP.
+
+## House rules
+
+Never enter passwords or payment details, and never confirm a purchase, a deletion or a message to other
+people: stop and ask the owner instead.
+"""
 
 
 class Mcp:
-    def __init__(self, submit):
+    def __init__(self, submit, status=None, browser=None):
         self.submit = submit  # (cmd, timeout) -> result dict
+        self.status = status or (lambda: {"ok": True, "version": VERSION, "browsers": []})
+        self.browser = browser
 
     def handle(self, msg):
         if not isinstance(msg, dict) or "id" not in msg:
@@ -401,33 +524,67 @@ class Mcp:
         if method == "initialize":
             asked = params.get("protocolVersion")
             return self._ok(mid, {"protocolVersion": asked if asked in MCP_VERSIONS else MCP_VERSIONS[-1],
-                                  "capabilities": {"tools": {}},
-                                  "serverInfo": {"name": "aishell", "version": "1"},
-                                  "instructions": "Steers the user's own browser through the AI Shell extension. "
-                                                  "Works only while the user has the extension's port switched on."})
+                                  "capabilities": {"tools": {}, "resources": {}},
+                                  "serverInfo": {"name": "aishell", "version": VERSION},
+                                  "instructions": guide(self._status(), self.browser)})
         if method == "ping":
             return self._ok(mid, {})
         if method == "tools/list":
             return self._ok(mid, {"tools": tool_list()})
         if method == "tools/call":
             return self._ok(mid, self._call(params.get("name", ""), params.get("arguments") or {}))
+        if method == "resources/list":
+            return self._ok(mid, {"resources": _RESOURCES})
+        if method == "resources/read":
+            text = self._resource(params.get("uri"))
+            if text is None:
+                return {"jsonrpc": "2.0", "id": mid, "error": {"code": -32002, "message": f"resource not found: {params.get('uri')}"}}
+            kind = next(r["mimeType"] for r in _RESOURCES if r["uri"] == params["uri"])
+            return self._ok(mid, {"contents": [{"uri": params["uri"], "mimeType": kind, "text": text}]})
         return {"jsonrpc": "2.0", "id": mid, "error": {"code": -32601, "message": f"method not found: {method}"}}
+
+    def _status(self):
+        try:
+            return self.status() or {}
+        except Exception as e:  # noqa: BLE001 - a status failure must not break the session
+            return {"error": str(e)}
+
+    def _resource(self, uri):
+        if uri == "aishell://guide":
+            return guide(self._status(), self.browser)
+        if uri == "aishell://commands":
+            return json.dumps(COMMANDS, indent=2)
+        if uri == "aishell://browsers":
+            return json.dumps({"browsers": self._status().get("browsers") or []}, indent=2)
+        return None
 
     @staticmethod
     def _ok(mid, result):
         return {"jsonrpc": "2.0", "id": mid, "result": result}
 
+    @staticmethod
+    def _text(obj, error=False):
+        return {"content": [{"type": "text", "text": obj if isinstance(obj, str) else json.dumps(obj, ensure_ascii=False)}], "isError": error}
+
     def _call(self, name, args):
+        if name in ("aishell_browsers", "aishell_status"):
+            st = self._status()
+            if "error" in st:
+                return self._text(str(st["error"]), True)
+            return self._text({"browsers": st.get("browsers") or []} if name == "aishell_browsers" else st)
         cmd_name = name[len("browser_"):] if name.startswith("browser_") else None
         if cmd_name not in COMMANDS:
-            return {"content": [{"type": "text", "text": f"unknown tool {name}"}], "isError": True}
-        result = self.submit({"cmd": cmd_name, **args}, 120) or {}
+            return self._text(f"unknown tool {name}", True)
+        cmd = {"cmd": cmd_name, **args}
+        if self.browser and not cmd.get("browser"):
+            cmd["browser"] = self.browser
+        result = self.submit(cmd, 120) or {}
         if "error" in result:
-            return {"content": [{"type": "text", "text": str(result["error"])}], "isError": True}
+            return self._text(str(result["error"]), True)
         png = result.get("png")
         if isinstance(png, str) and png.startswith("data:image/png;base64,"):
             return {"content": [{"type": "image", "data": png.split(",", 1)[1], "mimeType": "image/png"}], "isError": False}
-        return {"content": [{"type": "text", "text": json.dumps(result, ensure_ascii=False)}], "isError": False}
+        return self._text(result)
 
     def run(self, stdin, stdout):
         for line in stdin:
@@ -459,17 +616,24 @@ def main(argv=None):
     ap.add_argument("--port", type=int, default=int(os.environ.get("AISHELL_PORT", DEFAULT_PORT)))
     sub = ap.add_subparsers(dest="action", required=True)
     sub.add_parser("serve")
+    sub.add_parser("browsers")
+    default_browser = os.environ.get("AISHELL_BROWSER") or None
     p = sub.add_parser("send")
     p.add_argument("json")
+    p.add_argument("--browser", default=default_browser)
     p = sub.add_parser("shot")
     p.add_argument("file")
+    p.add_argument("--browser", default=default_browser)
     p = sub.add_parser("mcp")
     p.add_argument("--port", dest="mcp_port", type=int)
+    p.add_argument("--browser", default=default_browser)
     p = sub.add_parser("ask")
     p.add_argument("prompt")
+    p.add_argument("--browser", default=default_browser)
     sub.add_parser("commands")
     a = ap.parse_args(argv)
     port = getattr(a, "mcp_port", None) or a.port
+    target = {"browser": a.browser} if getattr(a, "browser", None) else {}
 
     if a.action == "serve":
         _, srv = serve(port)
@@ -477,27 +641,30 @@ def main(argv=None):
             srv.serve_forever()
         except KeyboardInterrupt:
             pass
+    elif a.action == "browsers":
+        print(json.dumps(get_json(port, "/browsers"), indent=2))
     elif a.action == "send":
-        print(json.dumps(send(json.loads(a.json), port), ensure_ascii=False)[:4000])
+        print(json.dumps(send({**target, **json.loads(a.json)}, port), ensure_ascii=False)[:4000])
     elif a.action == "shot":
-        r = send({"cmd": "screenshot"}, port)
+        r = send({"cmd": "screenshot", **target}, port)
         if "png" not in r:
             sys.exit(r.get("error", "no screenshot"))
         Path(a.file).write_bytes(base64.b64decode(r["png"].split(",", 1)[1]))
         print(a.file)
     elif a.action == "mcp":
         submit = lambda cmd, timeout: send(cmd, port, timeout)  # noqa: E731
+        status = lambda: get_json(port, "/status")  # noqa: E731
         if not bridge_running(port):
             try:
                 bridge, srv = serve(port, quiet=True)
                 threading.Thread(target=srv.serve_forever, daemon=True).start()
-                submit = bridge.submit
+                submit, status = bridge.submit, bridge.status
             except OSError:
                 pass  # someone else took the port meanwhile: forward to it
-        Mcp(submit).run(sys.stdin, sys.stdout)
+        Mcp(submit, status, a.browser).run(sys.stdin, sys.stdout)
     elif a.action == "ask":
         bridge = Bridge(port)
-        job = AskJob(bridge.agent_command or default_agent_argv(port), ask_prompt(a.prompt, None))
+        job = AskJob(bridge.agent_command or default_agent_argv(port, a.browser), ask_prompt(a.prompt, None), a.browser)
         seen = 0
         while True:
             events, done = job.since(seen)

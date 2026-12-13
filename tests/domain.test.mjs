@@ -7,7 +7,7 @@ import { normalizeTurns, toMarkdown, handoffPrompt, exportFileName, HANDOFF_INLI
 
 test('every spec §5 command is known', () => {
   const spec = ['tabs', 'open', 'navigate', 'activate', 'back', 'forward', 'reload', 'close', 'screenshot',
-    'inspect', 'text', 'click', 'fill', 'type', 'select', 'press', 'scroll', 'wait', 'eval'];
+    'inspect', 'outline', 'text', 'click', 'fill', 'type', 'select', 'press', 'scroll', 'wait', 'eval'];
   assert.deepEqual(Object.keys(COMMANDS).sort(), spec.sort());
 });
 
@@ -60,6 +60,7 @@ test('every provider names the selectors the page needs', () => {
   for (const p of PROVIDERS) {
     for (const k of ['turn', 'composer', 'send']) assert.ok(p.selectors[k], `${p.id}.${k}`);
     assert.ok(p.selectors.roleAttr || p.selectors.userTurn, `${p.id} can tell user from assistant`);
+    assert.ok(p.selectors.userAnchor, `${p.id} has user anchors for the structural fallback`);
     assert.match(p.newChatUrl, /^https:\/\//);
   }
 });
@@ -80,7 +81,7 @@ test('the transcript renders as Markdown with a section per turn', () => {
 
 test('a short transcript is handed off inline', () => {
   const h = handoffPrompt(turns, { provider: 'Claude' });
-  assert.equal(h.file, null);
+  assert.deepEqual(h.files, []);
   assert.match(h.text, /earlier conversation/);
   assert.match(h.text, /## User\n\nWhat is 2\+2\?/);
   assert.match(h.text, /one-line acknowledgement/);
@@ -89,12 +90,20 @@ test('a short transcript is handed off inline', () => {
 test('a long transcript is handed off as conversation.md', () => {
   const long = [{ role: 'user', text: 'x'.repeat(HANDOFF_INLINE_LIMIT + 1) }];
   const h = handoffPrompt(long, { provider: 'Claude' });
-  assert.equal(h.file.name, 'conversation.md');
-  assert.match(h.file.content, /## User/);
+  assert.equal(h.files[0].name, 'conversation.md');
+  assert.match(h.files[0].content, /## User/);
   assert.doesNotMatch(h.text, /xxxx/);
   assert.match(h.text, /conversation\.md/);
 });
 
 test('export file names carry provider and minute', () => {
   assert.equal(exportFileName('chatgpt', new Date(Date.UTC(2026, 0, 2, 3, 4))), 'chatgpt-2026-01-02-0304.md');
+});
+
+
+test('every provider says how to tell a reply is running and that one exists, for the replay', () => {
+  for (const p of Object.values(PROVIDERS)) {
+    assert.ok(p.selectors.stop, `${p.id} has a stop control selector`);
+    assert.ok(p.selectors.answer, `${p.id} has an answer selector`);
+  }
 });

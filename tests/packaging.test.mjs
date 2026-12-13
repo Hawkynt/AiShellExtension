@@ -65,6 +65,7 @@ test('Chromium gets a service worker, Firefox background scripts and a gecko id'
     assert.ok(m.host_permissions.includes('<all_urls>'));
     assert.ok(m.permissions.includes('scripting'));
     assert.equal(m.action.default_popup, 'src/ui/popup.html');
+    assert.equal(m.content_scripts, undefined, 'page scripts are injected on demand only');
   }
   assert.deepEqual(c.background, { service_worker: 'src/background/main.js', type: 'module' });
   assert.equal(c.browser_specific_settings, undefined);

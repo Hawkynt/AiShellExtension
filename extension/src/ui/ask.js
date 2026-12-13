@@ -2,7 +2,6 @@
 const api = globalThis.browser ?? globalThis.chrome;
 const demo = !api?.runtime?.id;
 const $ = (id) => document.getElementById(id);
-const HEADERS = { 'X-AiShell': '1', 'Content-Type': 'application/json' };
 let context = {};
 let job = null;
 
@@ -15,11 +14,12 @@ function add(kind, text) {
 }
 
 async function state() {
-  return demo ? { portEnabled: true, bridgePort: 8765 } : api.runtime.sendMessage({ type: 'state' });
+  return demo ? { portEnabled: true, bridgePort: 8765, identity: { name: 'vivaldi', product: 'Vivaldi', instance: 'demo' } } : api.runtime.sendMessage({ type: 'state' });
 }
 
 async function bridge(path, body) {
-  const { bridgePort } = await state();
+  const { bridgePort, identity: id } = await state();
+  const HEADERS = { 'X-AiShell': '1', 'Content-Type': 'application/json', 'X-AiShell-Browser': id.name, 'X-AiShell-Product': id.product, 'X-AiShell-Instance': id.instance };
   const r = await fetch(`http://127.0.0.1:${bridgePort}${path}`, body === undefined ? { headers: HEADERS } : { method: 'POST', headers: HEADERS, body: JSON.stringify(body) });
   return r.json();
 }

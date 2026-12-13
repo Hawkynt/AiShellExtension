@@ -27,7 +27,9 @@
   </button>
   <div class="status" id="status"></div>
   <hr>
-  <div class="foot"><span class="dot" id="dot"></span><span id="bridge">Bridge</span><span class="grow" style="flex:1"></span>
+  <div class="foot"><span class="dot" id="dot"></span><span id="bridge">Bridge</span></div>
+  <div class="foot">
+    <label title="This browser's name on the bridge; agents use it to pick a browser">name <input id="browser-name" maxlength="32" spellcheck="false"></label>
     <label>port <input id="bridge-port" type="number" min="1" max="65535"></label></div>
   <script type="module" src="popup.js"></script>
 </body>

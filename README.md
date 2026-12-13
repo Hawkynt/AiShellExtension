@@ -41,10 +41,15 @@ conversations you started in a temporary chat and then decided to keep.
   touched element is outlined.
 - **Ask AI from the browser** — type a request in the *Ask AI* window; your local agent (Claude Code by
   default, any command you like) carries it out in the current tab while you watch.
-- **MCP server** — `aishell mcp` gives Claude Code or any MCP client a `browser_*` tool per command.
-- **Make a temporary chat permanent** — reads the transcript of a ChatGPT *Temporary Chat* or a Claude
-  *incognito* chat and starts a normal chat seeded with it (long transcripts go in as
-  `conversation.md`).
+- **Several browsers, one bridge** — Vivaldi, Firefox, Chrome, Edge … connect at the same time, each
+  under its own name; an agent says which one to act in.
+- **MCP server** — `aishell mcp` gives Claude Code or any MCP client a `browser_*` tool per command,
+  and describes itself: what it can do, the rules, and which browsers are connected right now.
+- **Make a temporary chat permanent** — reads a ChatGPT *Temporary Chat* or a Claude *incognito* chat
+  and replays it in a normal chat, one exchange at a time: your question with its files goes in again,
+  and the AI reproduces its old answer itself — re-running the code that drew charts and wrote files.
+  The result is a real chat, rendered by the provider and the same on every device. For ChatGPT the
+  original text, code and files come from its own conversation data; otherwise from the screen.
 - **Save chat as Markdown** — any ChatGPT or Claude chat, one file.
 - **One code base, every browser** — Manifest V3 for Chromium-based browsers and Firefox; CI builds a
   signed CRX, a ZIP and an XPI.
@@ -66,8 +71,8 @@ The chat handoff needs neither the bridge nor the port.
 ## 🚀 Quick start
 
 Make a temporary chat permanent: open the temporary ChatGPT or Claude chat, click the AI Shell icon,
-choose **Make this chat permanent**. A new tab opens with a normal chat that has the transcript as its
-first message.
+choose **Make this chat permanent**. A new tab opens with a normal chat in which the old one is
+replayed; the toolbar badge counts the steps. Leave the tab open until the badge is gone.
 
 Let an agent steer the browser:
 
@@ -77,6 +82,8 @@ python3 aishell.py serve                    # 1. start the bridge
 python3 aishell.py send '{"cmd":"navigate","url":"https://example.org"}'
 python3 aishell.py send '{"cmd":"inspect"}'
 python3 aishell.py shot page.png
+python3 aishell.py browsers                 # which browsers are connected
+python3 aishell.py send --browser firefox '{"cmd":"tabs"}'   # needed when several are
 ```
 
 Give Claude Code the browser as tools (it starts its own bridge when none is running):
@@ -100,6 +107,8 @@ here…** and type, for example, *"summarize this page and open the first link a
 |---|---|---|
 | Port on/off | toolbar menu | off |
 | Bridge port | toolbar menu (footer) and `aishell.py --port` / `AISHELL_PORT` | `8765` |
+| Browser name | toolbar menu (footer); agents pick a browser by it | the product: `vivaldi`, `firefox`, … |
+| Default browser of an agent | `aishell.py mcp --browser <name>` / `AISHELL_BROWSER` | the only connected one |
 | Agent for *Ask AI* | `AISHELL_AGENT` environment variable of `aishell.py serve`: a shell command that reads the request on stdin and writes its answer to stdout | `claude -p` with only the aishell MCP tools allowed |
 
 Commands (`{"cmd": …}`) and their arguments are listed in [docs/SPEC.md §5](docs/SPEC.md); every
@@ -137,6 +146,14 @@ under Node; the background, page agent and UI are thin adapters around it. The f
 - ChatGPT and Claude publish no interface for their pages; the handoff relies on selectors that can
   break when they change their markup. It then says "No messages found" or "composer not found"
   instead of doing something wrong — use *Save chat as Markdown* meanwhile, and please open an issue.
+- No provider lets past answers be imported, so each replayed answer follows a message of yours that
+  carries the instruction and the old answer as a file. Reproduced answers are close to, not
+  guaranteed identical with, the originals; generated pictures come back as the original files. A
+  replay costs one reply per old answer of your message quota and takes a while. At most 9 files go
+  into a message directly, the rest in `more-files.zip`; files over 25 MB are left out and named.
+- The ChatGPT conversation data is an internal, unpublished interface. When it cannot be read (team
+  workspaces among others), the text on screen is copied and the menu says why images and files are
+  missing.
 - Temporary chats are recognized by URL (`temporary-chat=true`, `incognito`); the menu item stays
   usable on any chat, it then simply copies the chat.
 - Browser pages (`vivaldi://`, `chrome://`, `about:`) and extension stores cannot be scripted.

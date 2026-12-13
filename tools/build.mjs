@@ -2,7 +2,7 @@
 //   aishell-chromium-<v>.crx / .zip, aishell-firefox-<v>.xpi, aishell-bridge-<v>.py
 // node tools/build.mjs [--key key.pem] [--out dist]     (CRX_PRIVATE_KEY env: PEM text of the signing key)
 import { readFileSync, writeFileSync, rmSync, mkdirSync, readdirSync, statSync, copyFileSync } from 'node:fs';
-import { join, dirname, relative } from 'node:path';
+import { join, dirname, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import crypto from 'node:crypto';
 import { manifest } from './manifest.mjs';
@@ -11,7 +11,7 @@ import { packCrx3, parseCrx3 } from './crx3.mjs';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 const arg = (name) => { const i = process.argv.indexOf(name); return i > 0 ? process.argv[i + 1] : undefined; };
-const out = join(root, arg('--out') || 'dist');
+const out = resolve(root, arg('--out') || 'dist'); // an absolute --out is taken as given
 const version = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8')).version;
 // The shared stamp-version action writes X.Y.Z+N (SemVer build metadata); an extension version takes N as its 4th part.
 const [base, build] = version.split('+');
