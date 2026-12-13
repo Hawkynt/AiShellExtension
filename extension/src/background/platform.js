@@ -2,7 +2,7 @@
 // return promises in Manifest V3.
 export const api = globalThis.browser ?? globalThis.chrome;
 
-import { productOf, defaultName } from '../domain/identity.js';
+import { productOf, defaultName, ownerWindow } from '../domain/identity.js';
 
 export const DEFAULTS = { portEnabled: false, bridgePort: 8765, browserName: '' };
 
@@ -49,10 +49,18 @@ export function waitLoaded(tabId, timeout = 60000) {
   });
 }
 
-/** The active tab of the last focused normal window: the Ask window itself never counts. */
+/** The owner's window (spec §2): the Ask window and other popups never count. */
+export async function ownerWindowId() {
+  let lastFocused;
+  try { lastFocused = await api.windows.getLastFocused({ windowTypes: ['normal'] }); } catch { lastFocused = null; }
+  const { ownerWindow: remembered = null } = await api.storage.session.get('ownerWindow');
+  const normals = await api.windows.getAll({ windowTypes: ['normal'] });
+  return ownerWindow({ lastFocused, remembered, normals: normals.filter((w) => w.type === 'normal') });
+}
+
+/** The active tab of the owner's window. */
 export async function activeTab() {
-  let win;
-  try { win = await api.windows.getLastFocused({ windowTypes: ['normal'] }); } catch { win = null; }
-  const [tab] = await api.tabs.query(win ? { active: true, windowId: win.id } : { active: true, windowType: 'normal' });
+  const win = await ownerWindowId();
+  const [tab] = win === null ? [] : await api.tabs.query({ active: true, windowId: win });
   return tab || null;
 }

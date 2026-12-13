@@ -1,6 +1,6 @@
 // Runs one validated command (spec §5) against the target tab. Tab-level commands use the tabs API; page
 // commands go to the page agent (src/page/agent.js), injected on demand.
-import { api, sleep, waitLoaded, activeTab } from './platform.js';
+import { api, sleep, waitLoaded, activeTab, ownerWindowId } from './platform.js';
 import { validate, describe } from '../domain/commands.js';
 
 const logs = new Map(); // tabId -> [{ t, text }]
@@ -59,8 +59,8 @@ export async function execute(cmd) {
   if (error) return { error };
   try {
     if (cmd.cmd === 'tabs') {
-      const win = await api.windows.getLastFocused({ windowTypes: ['normal'] });
-      const tabs = await api.tabs.query({ windowId: win.id });
+      const win = await ownerWindowId();
+      const tabs = win === null ? [] : await api.tabs.query({ windowId: win });
       return { ok: true, tabs: tabs.map((t) => ({ id: t.id, url: t.url, title: t.title, active: t.active })) };
     }
     if (cmd.cmd === 'open') {

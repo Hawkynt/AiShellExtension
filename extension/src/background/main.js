@@ -61,6 +61,11 @@ api.runtime.onMessage.addListener((msg, sender, sendResponse) => {
   return true;
 });
 
+api.windows.onFocusChanged.addListener(async (id) => { // remembers the owner's window (spec §2)
+  if (id === api.windows.WINDOW_ID_NONE) return;
+  try { if ((await api.windows.get(id)).type === 'normal') await api.storage.session.set({ ownerWindow: id }); } catch { /* closed */ }
+});
+
 api.alarms.create('aishell-keepalive', { periodInMinutes: 0.5 });
 api.alarms.onAlarm.addListener((a) => { if (a.name === 'aishell-keepalive') ensureLoop(); });
 api.runtime.onStartup.addListener(ensureLoop);
