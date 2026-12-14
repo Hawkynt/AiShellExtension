@@ -53,7 +53,7 @@ def _on_element(doc, args=None, required=None, need=True):
 
 COMMANDS = {
     "tabs": _command("List the tabs of the current window."),
-    "open": _command("Open a URL in a new tab; it becomes the agent tab.", {"url": "string"}, ["url"]),
+    "open": _command("Open a URL in a new tab; it becomes the agent tab. background: true leaves it behind the current tab, without raising the browser.", {"url": "string", "background": "boolean"}, ["url"]),
     "navigate": _command("Load a URL in the target tab and wait until it has loaded.", {"url": "string"}, ["url"]),
     "activate": _command("Focus the target tab."),
     "back": _command("Go back in the target tab's history."),
