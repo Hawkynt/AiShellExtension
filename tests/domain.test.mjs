@@ -1,7 +1,7 @@
 // Domain behaviour (spec §5, §8): command validation, chat providers, transcripts and the handoff.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { COMMANDS, validate, describe } from '../extension/src/domain/commands.js';
+import { COMMANDS, validate, describe, openProperties } from '../extension/src/domain/commands.js';
 import { providerFor, PROVIDERS } from '../extension/src/domain/providers.js';
 import { normalizeTurns, toMarkdown, handoffPrompt, exportFileName, HANDOFF_INLINE_LIMIT } from '../extension/src/domain/transcript.js';
 
@@ -125,4 +125,10 @@ test('a command past its deadline answers an error naming it', async () => {
   const shot = await withDeadline(never, { cmd: 'screenshot' }, 20);
   assert.match(shot.error, /^screenshot did not finish within 0\.02 s.*hidden or covered.*activate/);
   assert.deepEqual(await withDeadline(Promise.resolve({ ok: true }), { cmd: 'tabs' }, 20), { ok: true });
+});
+
+test('open comes to the front unless asked to stay in the background', () => {
+  assert.deepEqual(openProperties({ cmd: 'open', url: 'https://x/' }), { url: 'https://x/', active: true });
+  assert.deepEqual(openProperties({ cmd: 'open', url: 'https://x/', background: true }), { url: 'https://x/', active: false });
+  assert.equal(validate({ cmd: 'open', url: 'https://x/', background: 'yes' }), 'open: background must be a boolean');
 });

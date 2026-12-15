@@ -113,7 +113,7 @@ option or menu item). Commands that need an element wait up to `timeout` ms (def
 | Command | Arguments | Result |
 | --- | --- | --- |
 | `tabs` | — | `tabs: [{ id, url, title, active }]` of the owner's window |
-| `open` | `url` | a new tab, becomes the agent tab; `tab: id` |
+| `open` | `url`, `background` | a new tab, becomes the agent tab; `tab: id`. It comes to the front, unless `background: true`: then it opens behind the owner's current tab and the browser window is not raised, so an agent working many tabs does not pull the browser forward |
 | `navigate` | `url` | loads the URL in the target tab and waits for it |
 | `activate` | — | focuses the target tab |
 | `back` / `forward` / `reload` | — | history navigation in the target tab |

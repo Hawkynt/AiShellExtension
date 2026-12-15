@@ -13,7 +13,7 @@ const onElement = (doc, args = {}, required = [], need = true) =>
 
 export const COMMANDS = {
   tabs: command('List the tabs of the current window.'),
-  open: command('Open a URL in a new tab; it becomes the agent tab.', { url: 'string' }, ['url']),
+  open: command('Open a URL in a new tab; it becomes the agent tab. background: true leaves it behind the current tab, without raising the browser.', { url: 'string', background: 'boolean' }, ['url']),
   navigate: command('Load a URL in the target tab and wait until it has loaded.', { url: 'string' }, ['url']),
   activate: command('Focus the target tab.'),
   back: command('Go back in the target tab\'s history.'),
@@ -84,4 +84,9 @@ export function withDeadline(work, cmd, ms = deadline(cmd)) {
     }, ms);
   });
   return Promise.race([work, late]).finally(() => clearTimeout(timer));
+}
+
+/** The tabs.create properties of an `open` (spec §5): in front, unless `background` asks otherwise. */
+export function openProperties(cmd) {
+  return { url: cmd.url, active: cmd.background !== true };
 }
