@@ -50,7 +50,10 @@ conversations you started in a temporary chat and then decided to keep.
   and the AI reproduces its old answer itself — re-running the code that drew charts and wrote files.
   The result is a real chat, rendered by the provider and the same on every device. For ChatGPT the
   original text, code and files come from its own conversation data; otherwise from the screen.
-- **Save chat as Markdown** — any ChatGPT or Claude chat, one file.
+- **Export chat** — any ChatGPT or Claude chat as Markdown, self-contained HTML, a PNG image, ChatGPT's JSON, SillyTavern or
+  text-generation-webui JSON, or copied as text. Diagrams, charts, maps and widgets the page draws are exported as images
+  in place, not skipped. For ChatGPT also several chats at once into one zip. Formats as in
+  [chatgpt-exporter](https://github.com/pionxzh/chatgpt-exporter).
 - **One code base, every browser** — Manifest V3 for Chromium-based browsers and Firefox; CI builds a
   signed CRX, a ZIP and an XPI.
 
@@ -97,9 +100,9 @@ here…** and type, for example, *"summarize this page and open the first link a
 
 ## 🖼️ Screenshots
 
-| Toolbar menu | Ask AI window |
-|---|---|
-| ![The toolbar menu](screenshots/popup.png) | ![The Ask AI window](screenshots/ask.png) |
+| Toolbar menu | Ask AI window | Export window |
+|---|---|---|
+| ![The toolbar menu](screenshots/popup.png) | ![The Ask AI window](screenshots/ask.png) | ![The export window](screenshots/export.png) |
 
 ## ⚙️ Configuration
 
@@ -145,7 +148,7 @@ under Node; the background, page agent and UI are thin adapters around it. The f
 
 - ChatGPT and Claude publish no interface for their pages; the handoff relies on selectors that can
   break when they change their markup. It then says "No messages found" or "composer not found"
-  instead of doing something wrong — use *Save chat as Markdown* meanwhile, and please open an issue.
+  instead of doing something wrong — use *Export chat* meanwhile, and please open an issue.
 - No provider lets past answers be imported, so each replayed answer follows a message of yours that
   carries the instruction and the old answer as a file. Reproduced answers are close to, not
   guaranteed identical with, the originals; generated pictures come back as the original files. A

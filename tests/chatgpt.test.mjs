@@ -47,7 +47,7 @@ test('the conversation id is read from a ChatGPT chat URL', () => {
 
 test('the current branch becomes turns with markers where images and files were', () => {
   const { turns } = planHandoff(conversation());
-  assert.deepEqual(turns, [
+  assert.deepEqual(turns.map(({ role, text }) => ({ role, text })), [
     { role: 'user', text: '[image: holiday.jpg]\nWhat is in this photo and the PDF?\n[attached file: report.pdf]' },
     { role: 'assistant', text: 'A beach. The PDF is a sales report.' },
     { role: 'user', text: 'Chart the sales and give me a CSV.' },

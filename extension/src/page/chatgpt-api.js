@@ -36,6 +36,7 @@
 
   globalThis.__aishellChatGPT = {
     conversation: safe(async (id) => ({ ok: true, value: await api(`/conversation/${enc(id)}`) })),
+    list: safe(async (offset, limit) => ({ ok: true, value: await api(`/conversations?offset=${Number(offset) || 0}&limit=${Number(limit) || 100}&order=updated`) })),
     download: safe(async (asset, conversationId) => {
       const path = asset.kind === 'sandbox'
         ? `/conversation/${enc(conversationId)}/interpreter/download?message_id=${enc(asset.messageId)}&sandbox_path=${enc(asset.path)}`

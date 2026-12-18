@@ -2,7 +2,7 @@
 import { api, settings, identity } from './platform.js';
 import { validName } from '../domain/identity.js';
 import { ensureLoop, stopLoop, setBadge } from './port.js';
-import { makePermanent, saveMarkdown } from './handoff.js';
+import { makePermanent } from './handoff.js';
 
 async function report(tabId, error) {
   try {
@@ -44,13 +44,6 @@ const actions = {
       if (r.notice) await report(tabId, r.notice);
       return r;
     } catch (e) { await report(tabId, e.message); return { error: e.message }; } finally { clearInterval(keepAlive); }
-  },
-  async saveMarkdown({ tabId }) {
-    try {
-      const r = await saveMarkdown(tabId);
-      if (r.notice) await report(tabId, r.notice.replace('Copied the text only; images and files', 'Saved what the screen shows; the original text'));
-      return r;
-    } catch (e) { await report(tabId, e.message); return { error: e.message }; }
   },
 };
 

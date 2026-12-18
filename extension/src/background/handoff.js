@@ -1,8 +1,8 @@
 // Temporary chat -> permanent chat, and Markdown export (spec §8).
 import { api, waitLoaded, settings } from './platform.js';
 import { providerFor } from '../domain/providers.js';
-import { normalizeTurns, toMarkdown, exportFileName } from '../domain/transcript.js';
-import { conversationIdFromUrl, planHandoff, markMissing, planReplay } from '../domain/chatgpt.js';
+import { normalizeTurns } from '../domain/transcript.js';
+import { conversationIdFromUrl, planReplay } from '../domain/chatgpt.js';
 import { stepsFromTurns, replayMessage } from '../domain/replay.js';
 import { setBadge } from './port.js';
 
@@ -68,25 +68,6 @@ async function inTab(tabId, func, ...args) {
   return r?.result;
 }
 
-// ChatGPT's own conversation data with every image and file (spec §8, rich handoff). Throws when unreadable.
-async function readRich(tab, { files = true } = {}) {
-  const id = conversationIdFromUrl(tab.url);
-  if (!id) throw new Error('the chat has no conversation id in its address yet');
-  await api.scripting.executeScript({ target: { tabId: tab.id }, files: ['src/page/chatgpt-api.js'] });
-  const conv = await inTab(tab.id, (cid) => globalThis.__aishellChatGPT.conversation(cid), id);
-  if (!conv?.ok) throw new Error(conv?.error || 'no answer');
-  const plan = planHandoff(conv.value);
-  if (!plan.turns.length) throw new Error('the conversation data holds no messages');
-  const attachments = [];
-  const missing = [];
-  for (const asset of files ? plan.assets : []) {
-    const r = await inTab(tab.id, (a, cid) => globalThis.__aishellChatGPT.download(a, cid), asset, id);
-    if (r?.ok) attachments.push({ name: asset.name, image: asset.image, type: r.type, b64: r.b64 });
-    else missing.push(asset.name);
-  }
-  return { turns: markMissing(plan.turns, missing), attachments, missing };
-}
-
 // Replay steps from ChatGPT's own data, with the files they need. Throws when unreadable.
 async function readRichSteps(tab) {
   const id = conversationIdFromUrl(tab.url);
@@ -106,7 +87,7 @@ async function readRichSteps(tab) {
   return { steps, files, missing };
 }
 
-async function readTranscript(tab) {
+export async function readTranscript(tab) {
   const provider = providerFor(tab.url);
   if (!provider) throw new Error('This tab is not a ChatGPT or Claude chat.');
   await api.scripting.executeScript({ target: { tabId: tab.id }, files: ['src/page/extract.js'] });
@@ -120,20 +101,6 @@ async function readTranscript(tab) {
     throw new Error(`No messages found in this chat (turn markers: ${p.turns ?? '?'}, own-message markers: ${p.anchors ?? '?'}). The page layout may have changed.`);
   }
   return { provider, turns };
-}
-
-// The richest transcript available: ChatGPT's data with files, else what the screen shows.
-async function readBest(tab, options) {
-  const provider = providerFor(tab.url);
-  if (provider?.id === 'chatgpt') {
-    try {
-      return { provider, ...(await readRich(tab, options)), notice: null };
-    } catch (e) {
-      const { turns } = await readTranscript(tab);
-      return { provider, turns, attachments: [], missing: [], notice: `Copied the text only; images and files could not be read (${e.message || e}).` };
-    }
-  }
-  return { provider, ...(await readTranscript(tab)), attachments: [], missing: [], notice: null };
 }
 
 async function readSteps(tab) {
@@ -175,15 +142,4 @@ export async function makePermanent(tabId) {
   }
   const lost = missing.length ? `These files could not be copied: ${missing.join(', ')}.` : null;
   return { ok: true, steps: steps.length, files: files.length, notice: [notice, lost].filter(Boolean).join(' ') || null };
-}
-
-export async function saveMarkdown(tabId) {
-  const tab = await api.tabs.get(tabId);
-  const { provider, turns, notice } = await readBest(tab, { files: false });
-  const md = toMarkdown(turns, { provider: provider.name });
-  const url = typeof URL.createObjectURL === 'function'
-    ? URL.createObjectURL(new Blob([md], { type: 'text/markdown' }))
-    : `data:text/markdown;charset=utf-8,${encodeURIComponent(md)}`;
-  await api.downloads.download({ url, filename: exportFileName(provider.id), saveAs: true });
-  return { ok: true, turns: turns.length, notice };
 }

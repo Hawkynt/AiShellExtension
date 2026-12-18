@@ -1,0 +1,86 @@
+// The export window (spec §8.1): chooses a format and options, exports the chat of the tab it was opened
+// for, or several of the owner's ChatGPT chats.
+import { providerFor } from '../domain/providers.js';
+import { FORMATS, exportChat, listChats, exportMany } from './exporter.js';
+
+const api = globalThis.browser ?? globalThis.chrome;
+const $ = (id) => document.getElementById(id);
+const tabId = Number(new URLSearchParams(location.search).get('tab'));
+let tab = null;
+let offset = 0;
+
+const report = (text) => { $('progress').textContent = text; };
+const format = () => document.querySelector('input[name="format"]:checked')?.value;
+
+function busy(on) {
+  for (const b of document.querySelectorAll('button')) b.disabled = on;
+  if (!on) $('go-many').disabled = !document.querySelector('#chats input:checked');
+}
+
+async function run(job) {
+  busy(true);
+  $('notes').textContent = '';
+  try {
+    const r = await job();
+    report(r.done);
+    $('notes').textContent = (r.notes || []).join('\n');
+  } catch (e) {
+    report('');
+    $('notes').textContent = e.message || String(e);
+  } finally { busy(false); }
+}
+
+function showFormats(chatgpt) {
+  for (const [id, f] of Object.entries(FORMATS)) {
+    const label = document.createElement('label');
+    const input = Object.assign(document.createElement('input'), { type: 'radio', name: 'format', value: id, checked: id === 'markdown', disabled: !!f.chatgpt && !chatgpt });
+    label.append(input, ` ${f.label}`);
+    if (input.disabled) { label.classList.add('off'); label.title = 'Needs ChatGPT’s conversation data'; }
+    $('formats').append(label);
+  }
+  $('formats').onchange = () => { $('visuals-row').classList.toggle('off', !FORMATS[format()].files); };
+}
+
+async function loadChats() {
+  const page = await listChats(tab, offset);
+  for (const c of page.items) {
+    const label = document.createElement('label');
+    const input = Object.assign(document.createElement('input'), { type: 'checkbox', value: c.id });
+    label.append(input, ` ${c.title}`);
+    label.title = c.updated ? new Date(c.updated).toLocaleString() : '';
+    $('chats').append(label);
+  }
+  offset += page.items.length;
+  $('more').hidden = !(page.items.length && (page.total == null || offset < page.total));
+  return { done: `${offset}${page.total != null ? ` of ${page.total}` : ''} chats shown.` };
+}
+
+function demoMode() { // opened outside the extension: deterministic data for the screenshots
+  $('context').textContent = 'ChatGPT: Quarterly sales review';
+  showFormats(true);
+  $('many').hidden = false;
+  for (const [title, on] of [['Quarterly sales review', true], ['Mermaid flow for the onboarding', true], ['Holiday plan Lisbon', false], ['Kodak RAW support', false]]) {
+    const label = document.createElement('label');
+    label.append(Object.assign(document.createElement('input'), { type: 'checkbox', checked: on }), ` ${title}`);
+    $('chats').append(label);
+  }
+  $('go-many').disabled = false;
+  report('Exported 14 turns, 3 rendered visual(s).');
+}
+
+(async () => {
+  if (!api?.runtime?.id) { demoMode(); return; }
+  try { tab = await api.tabs.get(tabId); } catch { tab = null; }
+  const provider = tab && providerFor(tab.url);
+  if (!provider) { $('context').textContent = 'Open a ChatGPT or Claude chat first.'; busy(true); return; }
+  $('context').textContent = `${provider.name}: ${tab.title || tab.url}`;
+  showFormats(provider.id === 'chatgpt');
+  $('many').hidden = provider.id !== 'chatgpt';
+  $('go').onclick = () => run(() => exportChat(tab, format(), { visuals: $('visuals').checked, report }));
+  $('load').onclick = () => run(loadChats);
+  $('more').onclick = () => run(loadChats);
+  $('all').onchange = (e) => { for (const c of document.querySelectorAll('#chats input')) c.checked = e.target.checked; busy(false); };
+  $('chats').onchange = () => busy(false);
+  $('go-many').onclick = () => run(() => exportMany(tab, [...document.querySelectorAll('#chats input:checked')].map((c) => c.value), format(),
+    { visuals: $('many-visuals').checked, report }));
+})();

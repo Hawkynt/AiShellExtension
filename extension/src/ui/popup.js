@@ -59,7 +59,11 @@ async function load() {
     if (!r?.error) window.close();
   };
   $('permanent').onclick = run('makePermanent', 'Reading the chat…');
-  $('save').onclick = run('saveMarkdown', 'Reading the chat…');
+  $('save').onclick = async () => {
+    if (demo) return;
+    await api.windows.create({ url: api.runtime.getURL(`src/ui/export.html?tab=${tab.id}`), type: 'popup', width: 460, height: 640 });
+    window.close();
+  };
 }
 
 load();
