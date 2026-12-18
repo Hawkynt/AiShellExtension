@@ -1,0 +1,25 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Export chat — AI Shell</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body class="export">
+  <h1>Export chat</h1>
+  <div class="hint" id="context"></div>
+  <fieldset id="formats"><legend>Format</legend></fieldset>
+  <fieldset><legend>Options</legend>
+    <label id="visuals-row"><input type="checkbox" id="visuals" checked> Include rendered diagrams, charts and widgets as images</label>
+  </fieldset>
+  <button id="go">Export this chat</button>
+  <fieldset id="many" hidden><legend>Several chats (ChatGPT)</legend>
+    <div class="row"><button class="secondary" id="load">Show my chats</button><label><input type="checkbox" id="all"> all shown</label><label><input type="checkbox" id="many-visuals"> diagrams too (opens each chat, slower)</label></div>
+    <div id="chats"></div>
+    <div class="row"><button class="secondary" id="more" hidden>More…</button><button id="go-many" disabled>Export chosen chats</button></div>
+  </fieldset>
+  <div id="progress"></div>
+  <div id="notes"></div>
+  <script type="module" src="export.js"></script>
+</body>
+</html>

@@ -243,15 +243,61 @@ conversation as the provider's own replies — rendered, with charts redrawn by 
   dropped. Consecutive user turns, and consecutive assistant turns, make one step.
 - An empty transcript answers "No messages found", with the number of turn-selector and user-anchor
   matches, and opens nothing.
-- *Save chat as Markdown* downloads the transcript (`<provider>-<yyyy-mm-dd-hhmm>.md`) — for ChatGPT
-  the original text from its conversation data with markers where images and files were
-  (`[image: <name>]`, `[attached file: <name>]`, `[generated file: <name>]`), else what the screen
-  shows; it works on any chat of a provider, temporary or not.
+- *Export chat…* opens the export window (§8.1); it works on any chat of a provider, temporary or not.
 - Injected page scripts redefine themselves on every injection, and the page agent steps aside only for
   a copy whose extension instance still lives, so an extension update never needs a page reload.
 - The provider page structure is not a published interface. Selectors live in one table
   (`src/domain/providers.js`) and are a hypothesis checked against the live sites; a mismatch shows up
   as an empty transcript or "composer not found", never as a silent wrong action.
+
+### 8.1 Export
+
+The export window (`ui/export.html`, opened from the popup's *Export chat…* for the active chat tab)
+writes a chat to a file. Formats and features follow pionxzh/chatgpt-exporter (MIT), with one addition:
+**rendered visuals** — diagrams, charts, maps, widgets and every other picture the page draws that the
+conversation data holds no file for — are exported as images. They used to be skipped.
+
+- **Formats**
+  | Format | File | Content |
+  |---|---|---|
+  | Markdown | `.md`, or `.zip` with `files/` when there are images or files | `# <title>`, a metadata block (source URL, exported, model when known), then `## You` / `## <provider>` per turn; images and visuals as `![name](files/name)`, attached and generated files as `[name](files/name)` |
+  | HTML | `.html`, one self-contained file | the same document rendered (headings, paragraphs, lists, block quotes, tables, fenced and inline code, emphasis, links, rules); images and visuals embedded as `data:` URLs, files as download links |
+  | PNG | `.png`, or `.zip` of `part-<n>.png` | the HTML document shown in an extension tab and captured while scrolling; a part is at most 16 000 px high |
+  | JSON | `.json` | ChatGPT's own conversation data, unchanged, in an array (the *official* format) |
+  | SillyTavern | `.tavern.jsonl` | `{ user_name: "You", character_name: "Assistant" }`, then per text message `{ name, is_user, is_name, send_date, mes, swipes: [mes], swipe_id: 0 }` |
+  | text-generation-webui | `.ooba.json` | `{ internal, visible }`: pairs `[user, assistant]` built as in chatgpt-exporter |
+  | Copy as text | clipboard | `You:` / `<provider>:` blocks; images and visuals as `[image]` |
+  The JSON formats need ChatGPT's conversation data; for other providers they are not offered.
+- **File names**: `<provider>-<title>-<yyyy-mm-dd-hhmm>.<ext>`; the title is reduced to letters, digits
+  and `-`, at most 60 characters; without a title the provider's name stands alone.
+- **Turns** come from ChatGPT's conversation data (§8, reading the old chat) with every image and file
+  downloaded, else from the screen transcript. Each turn keeps the ids of the messages it was made of.
+- **Rendered visuals** (option, on by default): the page script `page/visuals.js` scrolls the chat from
+  top to bottom (the page renders only the turns near the viewport) and collects, per answer:
+  - `svg` and `canvas` elements at least 32 × 32 px, `iframe`s at least 64 × 64 px, and `img`s at least
+    64 × 64 px that are not a file of the conversation data (ChatGPT serves those from `estuary` or
+    `oaiusercontent` URLs, already exported as files); nothing inside a button, a link list or the
+    composer, nothing nested in another collected visual;
+  - an SVG is drawn with its computed styles inlined onto a canvas at twice the device pixel ratio, on
+    the page's background colour; a canvas is read directly; when that fails (a tainted canvas, a
+    cross-origin image or frame), the visual is scrolled into view and cut out of a screenshot of the tab
+    (only possible while the tab is visible; otherwise it is listed as missing);
+  - each visual records the message ids of its answer (`data-chatgpt-selection-message-id`,
+    `data-chatgpt-search-message-ids`), the answer's position among the answers, and the last 80
+    characters of text before it in the answer.
+- **Placing visuals** (`placeVisuals`): a visual goes into the turn holding one of its message ids, else
+  into the assistant turn at its position, else into the last turn. Inside the turn it follows the block
+  (paragraph, list, table, fenced code) that contains the text before it, matched with whitespace and
+  Markdown markup ignored; when that block is followed directly by a fenced block of a diagram language
+  (`mermaid`, `dot`, `graphviz`, `plantuml`, `svg`, `vega`, `vega-lite`), after that fence; without a
+  match at the end of the turn. In the text a visual is `[visual: <name>]`, named `visual-<n>.png`.
+- **Export several chats** (ChatGPT): the window lists the owner's conversations
+  (`/backend-api/conversations?offset=<n>&limit=100&order=updated`, newest first, more on demand); the
+  chosen ones are exported in the chosen format into one `chatgpt-export-<yyyy-mm-dd-hhmm>.zip`, one
+  file (or folder, for Markdown with files) per chat; the official JSON is one `conversations.json`.
+  Rendered visuals for several chats are optional (off by default): each chat is then opened in a
+  background tab that is closed afterwards; only visuals that can be drawn without a screenshot are kept.
+- Progress and the result show in the window; a chat or file that fails is named, the rest is exported.
 
 ## 9. Packaging
 
@@ -274,5 +320,10 @@ conversation as the provider's own replies — rendered, with charts redrawn by 
 - ChatGPT conversation data and file endpoints: ported from `pionxzh/chatgpt-exporter` (MIT,
   `src/api.ts`, `src/utils/conversationFiles.ts`): endpoint paths, skip rules, asset pointer and
   sandbox link patterns.
+- Export formats: ported from `pionxzh/chatgpt-exporter` (MIT, `src/exporter/json.ts`,
+  `src/utils/conversion.ts`, `src/exporter/text.ts`, `src/api.ts`): official JSON, SillyTavern JSONL
+  fields, Ooba pairing, text layout, conversation list endpoint. Markdown rendering for the HTML export
+  (`src/domain/markdown.js`) is written from CommonMark/GFM (reference material) for the blocks chat
+  answers use. Rendered visuals are the extension's own: chatgpt-exporter skips them.
 - MCP: modelcontextprotocol.io specification.
 - The page agent and the long-poll bridge descend from the owner's own `loom bridge` prototype.

@@ -103,9 +103,20 @@ export function planHandoff(conversation) {
     const textOut = pieces.join('\n').trim();
     if (!textOut) continue;
     const last = turns.at(-1);
-    if (last && last.role === role) last.text += `\n\n${textOut}`; else turns.push({ role, text: textOut });
+    if (last && last.role === role) { last.text += `\n\n${textOut}`; last.ids.push(m.id); } else turns.push({ role, text: textOut, ids: [m.id] });
   }
   return { turns, assets: assets.list };
+}
+
+/** The messages of the current branch an export shows (chatgpt-exporter's shouldSkipMessageInExport). */
+export function exportMessages(conversation) {
+  return branch(conversation).filter((m) => !skip(m));
+}
+
+/** Title, id, model and times of the conversation data. */
+export function conversationMeta(conversation) {
+  const c = conversation || {};
+  return { title: c.title || '', id: c.conversation_id || c.id || '', model: c.default_model_slug || '', createTime: c.create_time ?? null, updateTime: c.update_time ?? null };
 }
 
 /** Turns whose markers for the given asset names say the file is not available. */
