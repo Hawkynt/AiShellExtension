@@ -1,7 +1,8 @@
 // The export window (spec §8.1): chooses a format and options, exports the chat of the tab it was opened
 // for, or several of the owner's ChatGPT chats.
 import { providerFor } from '../domain/providers.js';
-import { FORMATS, exportChat, listChats, exportMany } from './exporter.js';
+import { DIALECTS } from '../domain/dialects.js';
+import { FORMATS, exportChat, listChats, exportMany, askPdfPermission } from './exporter.js';
 
 const api = globalThis.browser ?? globalThis.chrome;
 const $ = (id) => document.getElementById(id);
@@ -38,8 +39,23 @@ function showFormats(chatgpt) {
     if (input.disabled) { label.classList.add('off'); label.title = 'Needs ChatGPT’s conversation data'; }
     $('formats').append(label);
   }
-  $('formats').onchange = () => { $('visuals-row').classList.toggle('off', !FORMATS[format()].files); };
+  for (const [id, d] of Object.entries(DIALECTS)) $('dialect').append(new Option(d.label, id));
+  const sync = () => {
+    $('visuals-row').classList.toggle('off', !FORMATS[format()].files);
+    $('dialect-row').hidden = format() !== 'markdown';
+  };
+  $('formats').onchange = sync;
+  sync();
 }
+
+// PDF in Chromium needs a permission, asked for straight from the click (browsers want a user gesture).
+const exporting = (job) => () => {
+  const asked = format() === 'pdf' ? askPdfPermission() : Promise.resolve(true);
+  run(async () => {
+    if (!await asked) throw new Error('PDF export needs the permission to print the page; it was not given.');
+    return job();
+  });
+};
 
 async function loadChats() {
   const page = await listChats(tab, offset);
@@ -76,11 +92,11 @@ function demoMode() { // opened outside the extension: deterministic data for th
   $('context').textContent = `${provider.name}: ${tab.title || tab.url}`;
   showFormats(provider.id === 'chatgpt');
   $('many').hidden = provider.id !== 'chatgpt';
-  $('go').onclick = () => run(() => exportChat(tab, format(), { visuals: $('visuals').checked, report }));
+  $('go').onclick = exporting(() => exportChat(tab, format(), { visuals: $('visuals').checked, report, dialect: $('dialect').value }));
   $('load').onclick = () => run(loadChats);
   $('more').onclick = () => run(loadChats);
   $('all').onchange = (e) => { for (const c of document.querySelectorAll('#chats input')) c.checked = e.target.checked; busy(false); };
   $('chats').onchange = () => busy(false);
-  $('go-many').onclick = () => run(() => exportMany(tab, [...document.querySelectorAll('#chats input:checked')].map((c) => c.value), format(),
-    { visuals: $('many-visuals').checked, report }));
+  $('go-many').onclick = exporting(() => exportMany(tab, [...document.querySelectorAll('#chats input:checked')].map((c) => c.value), format(),
+    { visuals: $('many-visuals').checked, report, dialect: $('dialect').value }));
 })();

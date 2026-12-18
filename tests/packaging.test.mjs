@@ -71,6 +71,9 @@ test('Chromium gets a service worker, Firefox background scripts and a gecko id'
   assert.equal(c.browser_specific_settings, undefined);
   assert.deepEqual(f.background, { scripts: ['src/background/main.js'], type: 'module' });
   assert.match(f.browser_specific_settings.gecko.id, /@/);
+  assert.deepEqual(c.optional_permissions, ['debugger'], 'PDF export asks for the debugger only when used');
+  assert.ok(!c.permissions.includes('debugger'));
+  assert.equal(f.optional_permissions, undefined, 'Firefox prints with tabs.saveAsPDF');
 });
 
 test('extension versions must be one to four dot-separated integers', () => {

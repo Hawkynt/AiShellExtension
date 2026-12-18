@@ -263,11 +263,36 @@ conversation data holds no file for — are exported as images. They used to be 
   | Markdown | `.md`, or `.zip` with `files/` when there are images or files | `# <title>`, a metadata block (source URL, exported, model when known), then `## You` / `## <provider>` per turn; images and visuals as `![name](files/name)`, attached and generated files as `[name](files/name)` |
   | HTML | `.html`, one self-contained file | the same document rendered (headings, paragraphs, lists, block quotes, tables, fenced and inline code, emphasis, links, rules); images and visuals embedded as `data:` URLs, files as download links |
   | PNG | `.png`, or `.zip` of `part-<n>.png` | the HTML document shown in an extension tab and captured while scrolling; a part is at most 16 000 px high |
+  | PDF | `.pdf` | the HTML document printed with selectable text (A4, backgrounds, 12 mm margins): in Chromium browsers through the `debugger` permission (`Page.printToPDF`), requested on first use; in Firefox through `tabs.saveAsPDF`, which asks where to save |
+  | Word | `.docx` | the document as Office Open XML (ECMA-376): title, metadata, a *You* / *<provider>* heading per turn, headings, paragraphs with bold, italic, strike, code and links, bullet and numbered lists (three levels), block quotes, code blocks (monospace, shaded), tables, rules, and images and visuals at their size (at most the text width) |
+  | PowerPoint | `.pptx` | a title slide, then per turn slides headed *You* / *<provider>* holding at most 14 lines of text each (code in monospace); every image, visual and table on its own slide, scaled to fit; tables are rendered to images |
+  | Excel | `.xlsx` | sheet *Conversation* (turn, speaker, text, files); then one sheet per table in the chat (*Table 1* …), header bold, numbers as numbers |
   | JSON | `.json` | ChatGPT's own conversation data, unchanged, in an array (the *official* format) |
   | SillyTavern | `.tavern.jsonl` | `{ user_name: "You", character_name: "Assistant" }`, then per text message `{ name, is_user, is_name, send_date, mes, swipes: [mes], swipe_id: 0 }` |
   | text-generation-webui | `.ooba.json` | `{ internal, visible }`: pairs `[user, assistant]` built as in chatgpt-exporter |
   | Copy as text | clipboard | `You:` / `<provider>:` blocks; images and visuals as `[image]` |
   The JSON formats need ChatGPT's conversation data; for other providers they are not offered.
+- **Markdown dialects** (Markdown only; default GitHub). What a dialect cannot show is rewritten into
+  what it can, else drawn to a PNG and inserted instead of the original:
+  | Dialect | Tables | Task lists | Strike | Math | Diagram code it renders | Raw HTML | SVG images |
+  |---|---|---|---|---|---|---|---|
+  | GitHub (GFM) | yes | yes | yes | yes | mermaid, geojson, topojson, stl | sanitized | yes |
+  | GitLab (GLFM) | yes | yes | yes | yes | mermaid, plantuml | sanitized | yes |
+  | CommonMark | no | no | no | no | — | yes | yes |
+  | Obsidian | yes | yes | yes | yes | mermaid | yes | yes |
+  | Pandoc | yes | yes | yes | yes | — | yes | yes |
+  | Original Markdown (Gruber) | no | no | no | no | — | yes | yes |
+  | Basic (no HTML) | no | no | no | no | — | no | no |
+  - a table: kept as a pipe table; without tables but with HTML as an HTML `<table>`; else drawn to a PNG
+    (`table-<n>.png`) and inserted instead;
+  - a task list item `- [ ]` / `- [x]`: without task lists `- ☐` / `- ☑`;
+  - `~~strike~~`: without strike but with HTML `<del>strike</del>`; else left as it is;
+  - math: ChatGPT writes `\( … \)` and `\[ … \]`; dialects with math get `$ … $` and `$$ … $$`, the others
+    keep it as inline code and a `math` code block;
+  - a diagram fence followed by its visual: when the dialect renders that language the fence stays and
+    the visual is dropped (the reader draws it); otherwise the visual replaces the fence;
+  - visuals drawn from an SVG are saved as `visual-<n>.svg` (vector) where the dialect shows SVG images,
+    else as PNG. The HTML, PDF and PNG exports also use the SVG.
 - **File names**: `<provider>-<title>-<yyyy-mm-dd-hhmm>.<ext>`; the title is reduced to letters, digits
   and `-`, at most 60 characters; without a title the provider's name stands alone.
 - **Turns** come from ChatGPT's conversation data (§8, reading the old chat) with every image and file
@@ -278,7 +303,7 @@ conversation data holds no file for — are exported as images. They used to be 
     64 × 64 px that are not a file of the conversation data (ChatGPT serves those from `estuary` or
     `oaiusercontent` URLs, already exported as files); nothing inside a button, a link list or the
     composer, nothing nested in another collected visual;
-  - an SVG is drawn with its computed styles inlined onto a canvas at twice the device pixel ratio, on
+  - an SVG is kept as SVG source with its computed styles inlined, and drawn onto a canvas at twice the device pixel ratio, on
     the page's background colour; a canvas is read directly; when that fails (a tainted canvas, a
     cross-origin image or frame), the visual is scrolled into view and cut out of a screenshot of the tab
     (only possible while the tab is visible; otherwise it is listed as missing);
@@ -297,6 +322,7 @@ conversation data holds no file for — are exported as images. They used to be 
   file (or folder, for Markdown with files) per chat; the official JSON is one `conversations.json`.
   Rendered visuals for several chats are optional (off by default): each chat is then opened in a
   background tab that is closed afterwards; only visuals that can be drawn without a screenshot are kept.
+  PDF for several chats needs a Chromium browser: Firefox saves every PDF through its own dialog.
 - Progress and the result show in the window; a chat or file that fails is named, the rest is exported.
 
 ## 9. Packaging
@@ -320,6 +346,10 @@ conversation data holds no file for — are exported as images. They used to be 
 - ChatGPT conversation data and file endpoints: ported from `pionxzh/chatgpt-exporter` (MIT,
   `src/api.ts`, `src/utils/conversationFiles.ts`): endpoint paths, skip rules, asset pointer and
   sandbox link patterns.
+- Word, PowerPoint and Excel files: ECMA-376 Office Open XML (reference material; rung 3), written by
+  `src/domain/office.js`, checked by opening them in LibreOffice. Dialect capabilities from the dialects'
+  own documentation (GitHub Flavored Markdown spec and GitHub docs on math and diagrams, GitLab Flavored
+  Markdown docs, CommonMark 0.31 spec, Obsidian help, Pandoc manual, Gruber's Markdown syntax).
 - Export formats: ported from `pionxzh/chatgpt-exporter` (MIT, `src/exporter/json.ts`,
   `src/utils/conversion.ts`, `src/exporter/text.ts`, `src/api.ts`): official JSON, SillyTavern JSONL
   fields, Ooba pairing, text layout, conversation list endpoint. Markdown rendering for the HTML export

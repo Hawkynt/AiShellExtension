@@ -50,9 +50,11 @@ conversations you started in a temporary chat and then decided to keep.
   and the AI reproduces its old answer itself — re-running the code that drew charts and wrote files.
   The result is a real chat, rendered by the provider and the same on every device. For ChatGPT the
   original text, code and files come from its own conversation data; otherwise from the screen.
-- **Export chat** — any ChatGPT or Claude chat as Markdown, self-contained HTML, a PNG image, ChatGPT's JSON, SillyTavern or
+- **Export chat** — any ChatGPT or Claude chat as Markdown (GitHub, GitLab, CommonMark, Obsidian, Pandoc, original or
+  HTML-free dialect), self-contained HTML, PDF, Word, PowerPoint, Excel, a PNG image, ChatGPT's JSON, SillyTavern or
   text-generation-webui JSON, or copied as text. Diagrams, charts, maps and widgets the page draws are exported as images
-  in place, not skipped. For ChatGPT also several chats at once into one zip. Formats as in
+  (SVG where the format shows it); whatever a Markdown dialect cannot show, such as tables in CommonMark without HTML, is
+  drawn to a picture instead. Several ChatGPT chats go into one ZIP. The formats follow
   [chatgpt-exporter](https://github.com/pionxzh/chatgpt-exporter).
 - **One code base, every browser** — Manifest V3 for Chromium-based browsers and Firefox; CI builds a
   signed CRX, a ZIP and an XPI.

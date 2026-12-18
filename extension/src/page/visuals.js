@@ -95,17 +95,22 @@
       clone.setAttribute('xmlns', 'http://www.w3.org/2000/svg');
       clone.setAttribute('width', String(r.width));
       clone.setAttribute('height', String(r.height));
+      // the page's background goes into the SVG too, so light text on a dark page stays readable as a file
+      const bg = document.createElementNS('http://www.w3.org/2000/svg', 'rect');
+      for (const [k, v] of [['x', '0'], ['y', '0'], ['width', '100%'], ['height', '100%'], ['fill', background()]]) bg.setAttribute(k, v);
+      clone.insertBefore(bg, clone.firstChild);
+      const svg = new XMLSerializer().serializeToString(clone);
       const img = new Image();
-      img.src = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(new XMLSerializer().serializeToString(clone))}`;
+      img.src = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
       await img.decode();
       const { c, g } = canvasFor(r.width, r.height, scale);
       g.drawImage(img, 0, 0, c.width, c.height);
-      return c.toDataURL('image/png');
+      return { png: c.toDataURL('image/png'), svg };
     }
     const source = tag === 'img' ? await (el.decode?.().then(() => el, () => el) ?? el) : el;
     const { c, g } = canvasFor(r.width, r.height, tag === 'canvas' ? (el.width / r.width || 1) : scale);
     g.drawImage(source, 0, 0, c.width, c.height);
-    return c.toDataURL('image/png'); // throws for a tainted canvas or a cross-origin image
+    return { png: c.toDataURL('image/png'), svg: null }; // throws for a tainted canvas or a cross-origin image
   }
 
   // Visits every answer the page renders while scrolling from top to bottom; fn(answer, order) per answer.
@@ -146,8 +151,9 @@
           const key = keyOf(ids, order, k);
           if (items.has(key)) continue;
           let png = null;
-          try { png = await draw(list[k]); } catch { png = null; }
-          items.set(key, { key, ids, order, before: textBefore(answer, list[k]), png, tag: list[k].tagName.toLowerCase(), width: Math.round(list[k].getBoundingClientRect().width) });
+          let svg = null;
+          try { ({ png, svg } = (await draw(list[k])) || { png: null, svg: null }); } catch { png = null; }
+          items.set(key, { key, ids, order, before: textBefore(answer, list[k]), png, svg, tag: list[k].tagName.toLowerCase(), width: Math.round(list[k].getBoundingClientRect().width) });
         }
         return false;
       }, { scroll });

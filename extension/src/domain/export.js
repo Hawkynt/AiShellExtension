@@ -3,6 +3,7 @@
 // (Ooba) pairs and the text layout are ported from its exporter/json.ts, utils/conversion.ts and exporter/text.ts.
 import { renderMarkdown } from './markdown.js';
 import { exportMessages } from './chatgpt.js';
+import { toBase64 } from './zip.js';
 
 const pad = (n) => String(n).padStart(2, '0');
 const stamp = (d) => `${d.getUTCFullYear()}-${pad(d.getUTCMonth() + 1)}-${pad(d.getUTCDate())} ${pad(d.getUTCHours())}:${pad(d.getUTCMinutes())} UTC`;
@@ -111,7 +112,7 @@ export function toMarkdownDoc(m) {
 const esc = (s) => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 const unesc = (s) => s.replace(/&quot;/g, '"').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&');
 
-const STYLE = `body{font:15px/1.6 system-ui,-apple-system,"Segoe UI",sans-serif;max-width:52rem;margin:2rem auto;padding:0 1rem;color:#1f2328;background:#fff}
+export const STYLE = `body{font:15px/1.6 system-ui,-apple-system,"Segoe UI",sans-serif;max-width:52rem;margin:2rem auto;padding:0 1rem;color:#1f2328;background:#fff}
 header{border-bottom:1px solid #d0d7de;margin-bottom:1.5rem}header ul{list-style:none;padding:0;color:#59636e;font-size:13px}
 section{margin:0 0 1.5rem}section h2{font-size:13px;text-transform:uppercase;letter-spacing:.05em;color:#59636e;margin:0 0 .3rem}
 section.user .body{background:#f3f4f6;border-radius:14px;padding:.6rem 1rem}
@@ -129,7 +130,8 @@ export function toHtmlDoc(m) {
     const html = renderMarkdown(t.text).replace(/\[(image|visual|attached file|generated file): ([^\]\n<]+)\]/g, (all, kind, raw) => {
       const f = files.get(unesc(raw));
       if (!f?.b64) return all;
-      const url = `data:${esc(f.type || 'application/octet-stream')};base64,${f.b64}`;
+      // a visual drawn from an SVG is shown from its source: sharp at every size
+      const url = f.svg ? `data:image/svg+xml;base64,${toBase64(new TextEncoder().encode(f.svg))}` : `data:${esc(f.type || 'application/octet-stream')};base64,${f.b64}`;
       const size = f.width ? ` style="width:${Number(f.width)}px"` : ''; // visuals are drawn at twice their size
       return kind === 'image' || kind === 'visual' ? `<img alt="${raw}" src="${url}"${size}>` : `<a download="${raw}" href="${url}">${raw}</a>`;
     });
