@@ -3,8 +3,10 @@
 import { providerFor } from '../domain/providers.js';
 import { conversationIdFromUrl, conversationMeta, planHandoff, markMissing } from '../domain/chatgpt.js';
 import { normalizeTurns } from '../domain/transcript.js';
-import { placeVisuals, toMarkdownDoc, toHtmlDoc, toText, toTavern, toOoba, toOfficialJson, exportName } from '../domain/export.js';
-import { storedZip, fromBase64 } from '../domain/zip.js';
+import { placeVisuals, toMarkdownDoc, toHtmlDoc, toText, toTavern, toOoba, toOfficialJson, exportName, STYLE } from '../domain/export.js';
+import { DIALECTS, SLIDES, applyDialect } from '../domain/dialects.js';
+import { toDocx, toPptx, toXlsx } from '../domain/office.js';
+import { storedZip, fromBase64, toBase64 } from '../domain/zip.js';
 
 const api = globalThis.browser ?? globalThis.chrome;
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -14,6 +16,10 @@ const PART_HEIGHT = 16000;
 export const FORMATS = {
   markdown: { label: 'Markdown', files: true },
   html: { label: 'HTML', files: true },
+  pdf: { label: 'PDF', files: true },
+  docx: { label: 'Word', files: true },
+  pptx: { label: 'PowerPoint', files: true },
+  xlsx: { label: 'Excel', files: true },
   png: { label: 'PNG image', files: true },
   json: { label: 'JSON (ChatGPT data)', chatgpt: true },
   tavern: { label: 'JSON for SillyTavern', chatgpt: true },
@@ -118,7 +124,7 @@ export async function collectVisuals(tab, provider, { shots = true, report } = {
       } catch { b64 = null; }
     }
     if (!b64) { missing++; continue; }
-    out.push({ name: `visual-${out.length + 1}.png`, ids: item.ids, order: item.order, before: item.before, width: item.width, b64 });
+    out.push({ name: `visual-${out.length + 1}.png`, ids: item.ids, order: item.order, before: item.before, width: item.width, b64, svg: item.svg || null });
   }
   return { visuals: out, missing };
 }
@@ -154,7 +160,7 @@ export async function readChat(tab, { files = true, visuals = true, report } = {
   if (visuals && files) {
     const v = await collectVisuals(tab, provider, { report });
     turns = placeVisuals(turns, v.visuals);
-    list = list.concat(v.visuals.map((x) => ({ name: x.name, image: true, type: 'image/png', width: x.width, b64: x.b64 })));
+    list = list.concat(v.visuals.map((x) => ({ name: x.name, image: true, type: 'image/png', width: x.width, b64: x.b64, svg: x.svg })));
     if (v.missing) notes.push(`${v.missing} visual(s) could not be captured.`);
   }
   return { provider, title: meta.title || tab.title || '', url: tab.url.split('?')[0], model: meta.model, exported: new Date(), turns, files: list, conversation, notes };
@@ -173,7 +179,8 @@ api?.runtime?.onMessage?.addListener((msg, sender, sendResponse) => {
 });
 const toRender = (key, y) => api.runtime.sendMessage({ type: 'renderScroll', key, y });
 
-async function renderPng(html, nearTab, report) {
+// Shows an export document in an extension tab next to the chat and runs fn(tab, state) on it.
+async function withRenderTab(html, nearTab, fn) {
   const key = `render-${Date.now()}-${Math.random().toString(36).slice(2)}`;
   documents.set(key, html);
   const tab = await api.tabs.create({ url: api.runtime.getURL(`src/ui/render.html?key=${key}`), windowId: nearTab.windowId, index: nearTab.index + 1, active: true });
@@ -181,29 +188,8 @@ async function renderPng(html, nearTab, report) {
     await waitLoaded(tab.id);
     let state = null;
     for (let i = 0; i < 100 && !state?.ready; i++) { await sleep(200); state = await toRender(key, 0).catch(() => null); }
-    if (!state?.ready) throw new Error('the page for the image did not load');
-    const shots = [];
-    for (let y = 0; ; y += state.view) {
-      const at = (await toRender(key, y)).at;
-      await sleep(600); // captureVisibleTab allows two calls a second
-      report?.(`Capturing the page ${Math.min(100, Math.round(((at + state.view) / state.total) * 100))}%…`);
-      shots.push({ at, bmp: await createImageBitmap(await (await fetch(await api.tabs.captureVisibleTab(tab.windowId, { format: 'png' }))).blob()) });
-      if (at + state.view >= state.total) break;
-    }
-    const scale = shots[0].bmp.width / state.width;
-    const fullH = Math.round(state.total * scale);
-    const parts = [];
-    for (let top = 0; top < fullH; top += PART_HEIGHT) {
-      const h = Math.min(PART_HEIGHT, fullH - top);
-      const c = new OffscreenCanvas(shots[0].bmp.width, h);
-      const g = c.getContext('2d');
-      for (const s of shots) {
-        const y = Math.round(s.at * scale) - top;
-        if (y + s.bmp.height > 0 && y < h) g.drawImage(s.bmp, 0, y);
-      }
-      parts.push(new Uint8Array(await (await c.convertToBlob({ type: 'image/png' })).arrayBuffer()));
-    }
-    return parts;
+    if (!state?.ready) throw new Error('the page for the export did not load');
+    return await fn(tab, state, (y) => toRender(key, y));
   } finally {
     documents.delete(key);
     await api.tabs.remove(tab.id).catch(() => {});
@@ -211,16 +197,110 @@ async function renderPng(html, nearTab, report) {
   }
 }
 
-// ---------------------------------------------------------------------------------------------------
-// Files
+const renderPng = (html, nearTab, report) => withRenderTab(html, nearTab, async (tab, state, scroll) => {
+  const shots = [];
+  for (let y = 0; ; y += state.view) {
+    const at = (await scroll(y)).at;
+    await sleep(600); // captureVisibleTab allows two calls a second
+    report?.(`Capturing the page ${Math.min(100, Math.round(((at + state.view) / state.total) * 100))}%…`);
+    shots.push({ at, bmp: await createImageBitmap(await (await fetch(await api.tabs.captureVisibleTab(tab.windowId, { format: 'png' }))).blob()) });
+    if (at + state.view >= state.total) break;
+  }
+  const scale = shots[0].bmp.width / state.width;
+  const fullH = Math.round(state.total * scale);
+  const parts = [];
+  for (let top = 0; top < fullH; top += PART_HEIGHT) {
+    const h = Math.min(PART_HEIGHT, fullH - top);
+    const c = new OffscreenCanvas(shots[0].bmp.width, h);
+    const g = c.getContext('2d');
+    for (const s of shots) {
+      const y = Math.round(s.at * scale) - top;
+      if (y + s.bmp.height > 0 && y < h) g.drawImage(s.bmp, 0, y);
+    }
+    parts.push(new Uint8Array(await (await c.convertToBlob({ type: 'image/png' })).arrayBuffer()));
+  }
+  return parts;
+});
 
-/** [{ name, bytes }] of one chat in one format (several entries for Markdown with files). */
-export async function build(model, format, { folder = '', nearTab, report } = {}) {
+const IS_FIREFOX = typeof globalThis.browser !== 'undefined' && !!api.runtime.getBrowserInfo;
+// A4 with 12 mm margins, in inches
+const PAGE = { paperWidth: 8.27, paperHeight: 11.69, marginTop: 0.47, marginBottom: 0.47, marginLeft: 0.47, marginRight: 0.47 };
+
+/** Asks for the permission PDF export needs in Chromium; call it straight from the click. */
+export function askPdfPermission() {
+  if (IS_FIREFOX || !api.permissions?.request) return Promise.resolve(true);
+  return api.permissions.request({ permissions: ['debugger'] });
+}
+
+// The document printed to PDF: bytes in Chromium; in Firefox the browser saves it itself (null).
+const renderPdf = (html, nearTab, report) => withRenderTab(html, nearTab, async (tab) => {
+  report?.('Printing to PDF…');
+  if (IS_FIREFOX) {
+    // saveAsPDF prints the active tab of the focused window: that must be the render tab, not this window
+    await api.windows.update(tab.windowId, { focused: true });
+    await sleep(300);
+    const status = await api.tabs.saveAsPDF({ paperWidth: PAGE.paperWidth, paperHeight: PAGE.paperHeight, marginTop: PAGE.marginTop, marginBottom: PAGE.marginBottom,
+      marginLeft: PAGE.marginLeft, marginRight: PAGE.marginRight, showBackgroundColors: true, showBackgroundImages: true, shrinkToFit: true,
+      headerLeft: '', headerRight: '', footerLeft: '', footerRight: '', footerCenter: '', headerCenter: '' });
+    if (status === 'canceled' || status === 'not_saved') throw new Error('the PDF was not saved');
+    return null;
+  }
+  if (!api.debugger) throw new Error('PDF export needs the permission it asked for; try again and allow it');
+  const target = { tabId: tab.id };
+  await api.debugger.attach(target, '1.3');
+  try {
+    const { data } = await api.debugger.sendCommand(target, 'Page.printToPDF', { printBackground: true, preferCSSPageSize: false, ...PAGE });
+    return fromBase64(data);
+  } finally { await api.debugger.detach(target).catch(() => {}); }
+});
+
+// Draws an HTML fragment (a table) to a PNG through an SVG foreignObject; its size is measured first.
+const TABLE_CSS = 'table{border-collapse:collapse;font:14px/1.5 system-ui,-apple-system,"Segoe UI",sans-serif;color:#1f2328;background:#fff}th,td{border:1px solid #d0d7de;padding:4px 10px;vertical-align:top}th{background:#f6f8fa;font-weight:600}code{font-family:ui-monospace,Consolas,monospace;background:#eff1f3;padding:0 3px;border-radius:3px}';
+async function drawHtml(html) {
+  const host = document.createElement('div');
+  host.style.cssText = 'position:fixed;left:-10000px;top:0;max-width:1100px';
+  const root = host.attachShadow({ mode: 'open' });
+  root.innerHTML = `<style>${TABLE_CSS}</style><div class="x" style="display:inline-block;padding:8px;background:#fff">${html}</div>`;
+  document.body.appendChild(host);
+  const box = root.querySelector('.x');
+  const w = Math.ceil(box.getBoundingClientRect().width);
+  const h = Math.ceil(box.getBoundingClientRect().height);
+  const xhtml = new XMLSerializer().serializeToString(box);
+  host.remove();
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}"><foreignObject width="100%" height="100%"><div xmlns="http://www.w3.org/1999/xhtml"><style>${TABLE_CSS}</style>${xhtml}</div></foreignObject></svg>`;
+  const img = new Image();
+  img.src = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
+  await img.decode();
+  const c = new OffscreenCanvas(w * 2, h * 2);
+  c.getContext('2d').drawImage(img, 0, 0, w * 2, h * 2);
+  return { b64: toBase64(new Uint8Array(await (await c.convertToBlob({ type: 'image/png' })).arrayBuffer())), width: w };
+}
+
+// The model in a dialect, its tables drawn where the dialect needs pictures.
+async function inDialect(model, d) {
+  const { model: out, renders } = applyDialect(model, d);
+  for (const r of renders) {
+    const { b64, width } = await drawHtml(r.html);
+    out.files.push({ name: r.name, image: true, type: 'image/png', b64, width });
+  }
+  return out;
+}
+
+export async function build(model, format, { folder = '', nearTab, report, dialect = 'gfm' } = {}) {
   const at = (n) => (folder ? `${folder}/${n}` : n);
-  const fileEntries = () => model.files.map((f) => ({ name: at(`files/${f.name}`), bytes: fromBase64(f.b64) }));
   switch (format) {
-    case 'markdown': return [{ name: at(exportName(model, 'md')), bytes: enc.encode(toMarkdownDoc(model)) }, ...fileEntries()];
+    case 'markdown': {
+      const m = await inDialect(model, DIALECTS[dialect] || DIALECTS.gfm);
+      return [{ name: at(exportName(m, 'md')), bytes: enc.encode(toMarkdownDoc(m)) }, ...m.files.map((f) => ({ name: at(`files/${f.name}`), bytes: fromBase64(f.b64) }))];
+    }
     case 'html': return [{ name: at(exportName(model, 'html')), bytes: enc.encode(toHtmlDoc(model)) }];
+    case 'pdf': {
+      const bytes = await renderPdf(toHtmlDoc(model), nearTab, report);
+      return bytes ? [{ name: at(exportName(model, 'pdf')), bytes }] : [];
+    }
+    case 'docx': return [{ name: at(exportName(model, 'docx')), bytes: toDocx(model) }];
+    case 'pptx': return [{ name: at(exportName(model, 'pptx')), bytes: toPptx(await inDialect(model, SLIDES)) }];
+    case 'xlsx': return [{ name: at(exportName(model, 'xlsx')), bytes: toXlsx(model) }];
     case 'png': {
       const parts = await renderPng(toHtmlDoc(model), nearTab, report);
       return parts.length === 1 ? [{ name: at(exportName(model, 'png')), bytes: parts[0] }]
@@ -245,7 +325,7 @@ export async function save(name, bytes, type) {
 const zipName = (date = new Date()) => exportName({ provider: { id: 'chatgpt' }, title: 'export' }, 'zip', date);
 
 /** Exports the chat of a tab; answers a short summary. */
-export async function exportChat(tab, format, { visuals = true, report } = {}) {
+export async function exportChat(tab, format, { visuals = true, report, dialect } = {}) {
   const spec = FORMATS[format];
   const model = await readChat(tab, { files: !!spec.files, visuals: visuals && !!spec.files, report });
   if (spec.chatgpt && !model.conversation) throw new Error('This format needs ChatGPT\'s conversation data, which could not be read.');
@@ -253,7 +333,8 @@ export async function exportChat(tab, format, { visuals = true, report } = {}) {
     await navigator.clipboard.writeText(toText(model));
     return { done: 'Copied to the clipboard.', notes: model.notes };
   }
-  const entries = await build(model, format, { nearTab: tab, report });
+  const entries = await build(model, format, { nearTab: tab, report, dialect });
+  if (!entries.length) return { done: 'Saved by the browser.', notes: model.notes };
   if (entries.length === 1) await save(entries[0].name, entries[0].bytes, 'application/octet-stream');
   else await save(exportName(model, 'zip'), storedZip(entries), 'application/zip');
   const shown = model.files.filter((f) => f.name.startsWith('visual-')).length;
@@ -268,7 +349,8 @@ export async function listChats(tab, offset) {
 }
 
 /** Exports several ChatGPT chats into one zip (spec §8.1). */
-export async function exportMany(tab, ids, format, { visuals = false, report } = {}) {
+export async function exportMany(tab, ids, format, { visuals = false, report, dialect } = {}) {
+  if (format === 'pdf' && IS_FIREFOX) throw new Error('In Firefox a PDF is saved one chat at a time: export the chats one by one.');
   const chat = await chatgptApi(tab.id);
   const spec = FORMATS[format];
   const entries = [];
@@ -290,13 +372,13 @@ export async function exportMany(tab, ids, format, { visuals = false, report } =
           const provider = providerFor(bg.url || 'https://chatgpt.com/');
           const v = await collectVisuals({ ...bg, url: `https://chatgpt.com/c/${id}` }, provider, { shots: false });
           turns = placeVisuals(turns, v.visuals);
-          files = files.concat(v.visuals.map((x) => ({ name: x.name, image: true, type: 'image/png', width: x.width, b64: x.b64 })));
+          files = files.concat(v.visuals.map((x) => ({ name: x.name, image: true, type: 'image/png', width: x.width, b64: x.b64, svg: x.svg })));
         } finally { await api.tabs.remove(bg.id).catch(() => {}); }
       }
       const model = { provider: providerFor('https://chatgpt.com/'), title: meta.title, url: `https://chatgpt.com/c/${id}`, model: meta.model,
         exported: new Date(), turns, files, conversation };
-      const folder = format === 'markdown' && files.length ? exportName(model, 'md').replace(/\.md$/, '') : '';
-      entries.push(...await build(model, format, { folder, nearTab: tab, report }));
+      const folder = format === 'markdown' ? exportName(model, 'md').replace(/\.md$/, '') : '';
+      entries.push(...await build(model, format, { folder, nearTab: tab, report, dialect }));
     } catch (e) {
       failed.push(`${id}: ${e.message || e}`);
     }

@@ -25,6 +25,7 @@ export function manifest(target, version) {
   if (target === 'chromium') {
     m.background = { service_worker: 'src/background/main.js', type: 'module' };
     m.minimum_chrome_version = '116';
+    m.optional_permissions = ['debugger']; // PDF export (Page.printToPDF), asked for on first use
   } else {
     m.background = { scripts: ['src/background/main.js'], type: 'module' };
     m.browser_specific_settings = { gecko: { id: GECKO_ID, strict_min_version: '128.0', data_collection_permissions: { required: ['none'] } } };
