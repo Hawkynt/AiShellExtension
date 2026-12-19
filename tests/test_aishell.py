@@ -287,6 +287,16 @@ class AskTests(unittest.TestCase):
         finally:
             s.close()
 
+    def test_the_default_agent_runs_in_auto_permission_mode_unless_configured(self):
+        argv = aishell.default_agent_argv(8765)
+        self.assertEqual(argv[argv.index("--permission-mode") + 1], "auto")
+        os.environ["AISHELL_PERMISSION_MODE"] = "dontAsk"
+        try:
+            argv = aishell.default_agent_argv(8765)
+        finally:
+            del os.environ["AISHELL_PERMISSION_MODE"]
+        self.assertEqual(argv[argv.index("--permission-mode") + 1], "dontAsk")
+
     def test_the_prompt_carries_the_tab_context(self):
         p = aishell.ask_prompt("summarize this", {"url": "https://x.y/", "title": "X"})
         self.assertIn("summarize this", p)

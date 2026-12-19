@@ -135,7 +135,8 @@ def find_claude(path=None, home=None):
 def default_agent_argv(port, browser=None):
     args = [str(Path(__file__).resolve()), "mcp", "--port", str(port)] + (["--browser", browser] if browser else [])
     mcp = {"mcpServers": {"aishell": {"command": sys.executable, "args": args}}}
-    return [find_claude() or "claude", "-p", "--output-format", "stream-json", "--verbose", "--strict-mcp-config",
+    mode = os.environ.get("AISHELL_PERMISSION_MODE") or "auto"
+    return [find_claude() or "claude", "-p", "--permission-mode", mode, "--output-format", "stream-json", "--verbose", "--strict-mcp-config",
             "--mcp-config", json.dumps(mcp), "--allowedTools", "mcp__aishell", "--append-system-prompt", ASK_INSTRUCTIONS]
 
 
