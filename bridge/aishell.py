@@ -125,9 +125,10 @@ def find_claude(path=None, home=None):
     if found:
         return found
     home = Path(home) if home else Path.home()
-    for place in (home / ".local" / "bin" / "claude", home / ".claude" / "local" / "claude"):
-        if place.is_file() and os.access(place, os.X_OK):
-            return str(place)
+    for place in (home / ".local" / "bin", home / ".claude" / "local"):
+        found = shutil.which("claude", path=str(place))
+        if found:
+            return found
     return None
 
 

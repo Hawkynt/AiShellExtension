@@ -179,7 +179,7 @@ a tool call names none.
   `AISHELL_AGENT` replaces it (a shell command line; it receives the prompt on stdin and its stdout is
   shown line by line).
 - `claude` is looked up on `PATH`, then in its usual install places `~/.local/bin/claude` and
-  `~/.claude/local/claude`: a bridge started as a service sees only a minimal `PATH`. When no agent can
+  `~/.claude/local/claude` (on Windows with an extension from `PATHEXT`, e.g. `claude.exe`): a bridge started as a service sees only a minimal `PATH`. When no agent can
   be started, the job ends with an error naming what was missing and `AISHELL_AGENT`, then
   `agent did not start`.
 - Events shown in the window: the agent's text, each tool it calls, errors, and the end of the job.

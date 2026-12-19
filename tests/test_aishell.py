@@ -1,6 +1,7 @@
 """Bridge behaviour (spec §4, §6, §7). Run: python3 -m unittest discover -s tests"""
 import io
 import json
+import os
 import shutil
 import tempfile
 import sys
@@ -13,6 +14,14 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "bridge"))
 import aishell  # noqa: E402
+
+# Windows finds programs by extension (PATHEXT); elsewhere by the executable bit.
+CLAUDE_EXE = "claude.exe" if sys.platform == "win32" else "claude"
+
+
+def same(p):
+    """A path as the OS compares it (Windows ignores case, PATHEXT is upper case)."""
+    return os.path.normcase(str(p))
 
 EXT = "chrome-extension://abcdefghijklmnopabcdefghijklmnop"
 
@@ -245,21 +254,21 @@ class AskTests(unittest.TestCase):
     def test_given_claude_outside_path_when_looked_up_then_its_install_place_is_used(self):
         home = Path(tempfile.mkdtemp())
         self.addCleanup(shutil.rmtree, home)
-        exe = home / ".local" / "bin" / "claude"
+        exe = home / ".local" / "bin" / CLAUDE_EXE
         exe.parent.mkdir(parents=True)
         exe.write_text("#!/bin/sh\n")
         exe.chmod(0o755)
-        self.assertEqual(aishell.find_claude(path=str(home / "empty"), home=home), str(exe))
+        self.assertEqual(same(aishell.find_claude(path=str(home / "empty"), home=home)), same(exe))
 
     def test_given_claude_on_path_when_looked_up_then_path_wins(self):
         home = Path(tempfile.mkdtemp())
         self.addCleanup(shutil.rmtree, home)
         for d in ("bin", ".local/bin"):
-            exe = home / d / "claude"
+            exe = home / d / CLAUDE_EXE
             exe.parent.mkdir(parents=True)
             exe.write_text("#!/bin/sh\n")
             exe.chmod(0o755)
-        self.assertEqual(aishell.find_claude(path=str(home / "bin"), home=home), str(home / "bin" / "claude"))
+        self.assertEqual(same(aishell.find_claude(path=str(home / "bin"), home=home)), same(home / "bin" / CLAUDE_EXE))
 
     def test_given_no_claude_when_looked_up_then_none(self):
         home = Path(tempfile.mkdtemp())
