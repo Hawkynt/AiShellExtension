@@ -114,7 +114,7 @@ here…** and type, for example, *"summarize this page and open the first link a
 | Bridge port | toolbar menu (footer) and `aishell.py --port` / `AISHELL_PORT` | `8765` |
 | Browser name | toolbar menu (footer); agents pick a browser by it | the product: `vivaldi`, `firefox`, … |
 | Default browser of an agent | `aishell.py mcp --browser <name>` / `AISHELL_BROWSER` | the only connected one |
-| Agent for *Ask AI* | `AISHELL_AGENT` environment variable of `aishell.py serve`: a shell command that reads the request on stdin and writes its answer to stdout | `claude -p` with only the aishell MCP tools allowed |
+| Agent for *Ask AI* | `AISHELL_AGENT` environment variable of `aishell.py serve`: a shell command that reads the request on stdin and writes its answer to stdout | `claude -p` (found on `PATH`, else in `~/.local/bin` or `~/.claude/local`) with only the aishell MCP tools allowed |
 
 Commands (`{"cmd": …}`) and their arguments are listed in [docs/SPEC.md §5](docs/SPEC.md); every
 command takes `tab` (`"active"`, `"agent"` or a tab id) and `say` (the step-log text).
