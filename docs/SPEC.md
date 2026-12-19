@@ -73,7 +73,7 @@ HTTP endpoints:
 | `GET /next` | extension | Next command for this browser, or `204` after 25 s; `409` when another instance holds the browser name. |
 | `POST /result` | extension | `{ id, result }` for a command. |
 | `POST /cmd` | agent | Queue a command for a browser and wait for its result: `bridgeTimeout` seconds (default 120) and `browser` (§4.1), fields the bridge removes before the command goes on. A command's own `timeout` (ms to wait for an element) passes through untouched. |
-| `POST /ask` | extension | Start an ask job `{ prompt, context }` for the asking browser; answers `{ job }`. |
+| `POST /ask` | extension | Start an ask job `{ prompt, context, after? }` for the asking browser; `after` is the window's previous job, which the new one continues. Answers `{ job }`. |
 | `GET /ask/<job>?from=<n>` | extension | Events of the job from index `n`, and whether it has finished. |
 | `POST /ask/<job>/cancel` | extension | Stop the job. |
 | `GET /status` | anyone with the header | `{ ok, version, extension: <seconds since the last poll of any browser, or null>, browsers }`. |
@@ -184,6 +184,12 @@ a tool call names none.
   `agent did not start`.
 - Events shown in the window: the agent's text, each tool it calls, errors, and the end of the job.
   Stream-JSON lines are interpreted; other lines are shown as text.
+- **One window, one conversation.** Every request after the first names the window's previous job in
+  `after`, and the agent continues that conversation instead of starting from nothing: the default
+  agent is started with `--resume <session id>`, the id it reported in its stream-json output (any
+  line's `session_id`). An agent without a session id (an `AISHELL_AGENT` command) receives the
+  earlier requests and its own answers ahead of the new request. Closing the window ends the
+  conversation; a new window starts a new one.
 - Closing the window does not stop the job; *Stop* does.
 
 ## 8. Handoff (temporary → permanent)

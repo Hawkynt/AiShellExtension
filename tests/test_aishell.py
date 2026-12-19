@@ -246,6 +246,47 @@ class AskTests(unittest.TestCase):
         finally:
             s.close()
 
+    def run_job(self, s, body):
+        _, r = s.req("POST", "/ask", body, {"Origin": EXT})
+        job, events = r["job"], []
+        for _ in range(100):
+            _, r = s.req("GET", f"/ask/{job}?from={len(events)}", headers={"Origin": EXT})
+            events += r["events"]
+            if r["done"]:
+                return job, events
+            time.sleep(0.05)
+        self.fail("job did not finish")
+
+    def test_given_a_stream_json_agent_when_it_reports_a_session_then_the_job_keeps_it(self):
+        line = json.dumps({"type": "system", "subtype": "init", "session_id": "s-42"})
+        job = aishell.AskJob([sys.executable, "-c", f"print({line!r})"], "x")
+        for _ in range(100):
+            if job.since(0)[1]:
+                break
+            time.sleep(0.05)
+        self.assertEqual(job.session, "s-42")
+
+    def test_given_an_earlier_job_with_a_session_when_asked_after_it_then_claude_resumes_that_session(self):
+        bridge = aishell.Bridge(8765)
+        earlier = type("Job", (), {"session": "s-42", "transcript": []})()
+        bridge.jobs["7"] = earlier
+        argv = bridge.ask_argv(None, "7")
+        self.assertEqual(argv[argv.index("--resume") + 1], "s-42")
+        self.assertNotIn("--resume", bridge.ask_argv(None, None))
+
+    def test_given_an_agent_without_sessions_when_asked_again_then_it_hears_the_earlier_exchange(self):
+        agent = [sys.executable, "-c", "import sys; print('got: ' + sys.stdin.read().strip())"]
+        s = Server(agent=agent)
+        try:
+            first, _ = self.run_job(s, {"prompt": "review the office apps", "context": {}})
+            _, events = self.run_job(s, {"prompt": "file those as issues", "context": {}, "after": first})
+            said = "\n".join(e["text"] for e in events if e["kind"] == "text")
+            self.assertIn("review the office apps", said)
+            self.assertIn("file those as issues", said)
+            self.assertLess(said.index("review the office apps"), said.index("file those as issues"))
+        finally:
+            s.close()
+
     def test_the_prompt_carries_the_tab_context(self):
         p = aishell.ask_prompt("summarize this", {"url": "https://x.y/", "title": "X"})
         self.assertIn("summarize this", p)

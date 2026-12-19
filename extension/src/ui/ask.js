@@ -4,6 +4,7 @@ const demo = !api?.runtime?.id;
 const $ = (id) => document.getElementById(id);
 let context = {};
 let job = null;
+let last = null; // the window's previous job: the next request continues its conversation (spec §7)
 
 function add(kind, text) {
   const div = document.createElement('div');
@@ -70,9 +71,10 @@ async function init() {
     add('user', prompt);
     $('prompt').value = '';
     try {
-      const r = await bridge('/ask', { prompt, context });
+      const r = await bridge('/ask', last === null ? { prompt, context } : { prompt, context, after: last });
       if (r.error) { add('error', r.error); return; }
       job = r.job;
+      last = r.job;
       $('go').disabled = true;
       $('stop').hidden = false;
       follow(job);
