@@ -136,7 +136,8 @@ def default_agent_argv(port, browser=None):
     args = [str(Path(__file__).resolve()), "mcp", "--port", str(port)] + (["--browser", browser] if browser else [])
     mcp = {"mcpServers": {"aishell": {"command": sys.executable, "args": args}}}
     mode = os.environ.get("AISHELL_PERMISSION_MODE") or "auto"
-    return [find_claude() or "claude", "-p", "--permission-mode", mode, "--output-format", "stream-json", "--verbose", "--strict-mcp-config",
+    return [find_claude() or "claude", "-p", "--input-format", "stream-json", "--permission-mode", mode,
+            "--output-format", "stream-json", "--verbose", "--strict-mcp-config",
             "--mcp-config", json.dumps(mcp), "--allowedTools", "mcp__aishell", "--append-system-prompt", ASK_INSTRUCTIONS]
 
 
@@ -187,10 +188,20 @@ def history_prompt(transcript):
     return "\n".join(lines) + "The owner's new request follows.\n\n"
 
 
+def user_message(text):
+    """One request as a stream-json input line."""
+    return json.dumps({"type": "user", "message": {"role": "user", "content": text}}) + "\n"
+
+
 class AskJob:
-    def __init__(self, argv_or_shell, prompt, browser=None, request=None, earlier=()):
+    """One agent run. A live job (stream-json input) stays running and takes further requests (spec §7)."""
+
+    def __init__(self, argv_or_shell, prompt, browser=None, request=None, earlier=(), live=False, idle=1800):
         self.events, self.done, self.lock = [], False, threading.Lock()
-        self.session, self.request, self.earlier = None, request if request is not None else prompt, list(earlier)
+        self.argv, self.live, self.idle, self.idle_timer = argv_or_shell, live, idle, None
+        self.session, self.earlier = None, list(earlier)
+        self.requests = [request if request is not None else prompt]
+        self.busy = True
         shell = isinstance(argv_or_shell, str)
         env = {**os.environ, **({"AISHELL_BROWSER": browser} if browser else {})}
         try:
@@ -203,16 +214,27 @@ class AskJob:
                                                 f" for the bridge to the agent command to use)"})
             self._add({"kind": "done", "text": "agent did not start"})
             with self.lock:
-                self.done = True
+                self.done, self.busy = True, False
             return
-        threading.Thread(target=self._feed, args=(prompt,), daemon=True).start()
         self.stderr_reader = threading.Thread(target=self._drain_stderr, daemon=True)
         self.stderr_reader.start()
         threading.Thread(target=self._read, daemon=True).start()
+        if live:
+            self._write(user_message(prompt))
+        else:
+            threading.Thread(target=self._feed, args=(prompt,), daemon=True).start()
 
     def _add(self, event):
         with self.lock:
             self.events.append(event)
+
+    def _write(self, line):
+        try:
+            self.proc.stdin.write(line)
+            self.proc.stdin.flush()
+            return True
+        except (OSError, ValueError):
+            return False
 
     def _feed(self, prompt):
         try:
@@ -220,6 +242,33 @@ class AskJob:
             self.proc.stdin.close()
         except OSError:
             pass
+
+    def say(self, prompt, request):
+        """Another request to the running agent; False when the job has ended."""
+        with self.lock:
+            if not self.live or self.done:
+                return False
+            if self.idle_timer:
+                self.idle_timer.cancel()
+            self.busy = True
+            self.requests.append(request)
+        return self._write(user_message(prompt))
+
+    def _close_input(self):
+        try:
+            self.proc.stdin.close()
+        except (OSError, ValueError):
+            pass  # already closed, or the agent went away mid-write
+
+    def _turn_over(self):
+        with self.lock:
+            self.busy = False
+            self.events.append({"kind": "turn", "text": "finished"})
+            if self.idle_timer:
+                self.idle_timer.cancel()
+            self.idle_timer = threading.Timer(self.idle, self._close_input)
+            self.idle_timer.daemon = True
+            self.idle_timer.start()
 
     def _drain_stderr(self):
         with self.proc.stderr:
@@ -231,23 +280,30 @@ class AskJob:
                 self.session = session_of(line) or self.session
                 for e in interpret_line(line):
                     self._add(e)
+                if self.live and _type_of(line) == "result":
+                    self._turn_over()
         self._finish(self.proc.wait())
 
     def _finish(self, code):
         if self.proc:
             self.stderr_reader.join(5)
+            self._close_input()
+        if self.idle_timer:
+            self.idle_timer.cancel()
         err = (getattr(self, "stderr", "") or "").strip()
         if code not in (0, None) and err:
             self._add({"kind": "error", "text": err[-2000:]})
-        self._add({"kind": "done", "text": "finished" if code in (0, None) and self.proc else f"agent exited with {code}"})
+        ok = code in (0, None) and self.proc
+        text = ("conversation ended" if self.live else "finished") if ok else f"agent exited with {code}"
+        self._add({"kind": "done", "text": text})
         with self.lock:
-            self.done = True
+            self.done, self.busy = True, False
 
     @property
     def transcript(self):
         with self.lock:
             answer = "\n".join(e["text"] for e in self.events if e["kind"] == "text")
-        return self.earlier + [(self.request, answer)]
+        return self.earlier + [("\n".join(self.requests), answer)]
 
     def since(self, start):
         with self.lock:
@@ -258,14 +314,24 @@ class AskJob:
             self.proc.terminate()
 
 
+def _type_of(line):
+    try:
+        msg = json.loads(line)
+    except ValueError:
+        return None
+    return msg.get("type") if isinstance(msg, dict) else None
+
+
 # ---------------------------------------------------------------------------------------------------
 # The bridge (spec §4)
 
 class Bridge:
     """Queues commands per browser (spec §4.1) and runs ask jobs."""
 
-    def __init__(self, port=DEFAULT_PORT, agent_command=None):
+    def __init__(self, port=DEFAULT_PORT, agent_command=None, live_agent=None):
         self.port = port
+        self.live_agent = live_agent  # argv of a stream-json agent; None: the default claude agent
+        self.idle = float(os.environ.get("AISHELL_IDLE") or 1800)
         self.agent_command = agent_command if agent_command is not None else os.environ.get("AISHELL_AGENT")
         self.cv = threading.Condition()
         self.queues, self.anyone = {}, deque()  # per browser name; commands for whoever polls first
@@ -341,7 +407,7 @@ class Bridge:
     def ask_argv(self, browser=None, after=None):
         if self.agent_command:
             return self.agent_command
-        argv = default_agent_argv(self.port, browser)
+        argv = list(self.live_agent) if self.live_agent else default_agent_argv(self.port, browser)
         earlier = self.jobs.get(after) if after else None
         return argv + ["--resume", earlier.session] if earlier is not None and earlier.session else argv
 
@@ -352,8 +418,16 @@ class Bridge:
             text = history_prompt(earlier.transcript) + text
         job_id = str(next(self.job_ids))
         self.jobs[job_id] = AskJob(self.ask_argv(browser, str(after) if after is not None else None), text, browser,
-                                   request=prompt, earlier=earlier.transcript if earlier is not None else ())
+                                   request=prompt, earlier=earlier.transcript if earlier is not None else (),
+                                   live=not self.agent_command, idle=self.idle)
         return job_id
+
+    def say(self, job_id, prompt, context, browser=None):
+        """Another request of the window: to the running agent, or a new job continuing the conversation."""
+        job = self.jobs.get(str(job_id))
+        if job is not None and job.say(ask_prompt(prompt, context), prompt):
+            return str(job_id)
+        return self.ask(prompt, context, browser, after=job_id if job is not None else None)
 
     def browsers(self):
         with self.cv:
@@ -421,7 +495,7 @@ def make_handler(bridge):
                     return self._json(404, {"error": "no such job"})
                 start = int((urllib.parse.parse_qs(url.query).get("from") or ["0"])[0])
                 events, done = job.since(start)
-                return self._json(200, {"events": events, "done": done})
+                return self._json(200, {"events": events, "done": done, "busy": job.busy})
             self._json(403, {"error": "forbidden"})
 
         def do_POST(self):
@@ -439,6 +513,11 @@ def make_handler(bridge):
                 if not isinstance(data.get("prompt"), str) or not data["prompt"].strip():
                     return self._json(400, {"error": "prompt missing"})
                 return self._json(200, {"job": bridge.ask(data["prompt"], data.get("context"), self.headers.get("X-AiShell-Browser"), data.get("after"))})
+            if len(parts) == 3 and parts[0] == "ask" and parts[2] == "say" and self._allowed():
+                data = self._body()
+                if not isinstance(data.get("prompt"), str) or not data["prompt"].strip():
+                    return self._json(400, {"error": "prompt missing"})
+                return self._json(200, {"job": bridge.say(parts[1], data["prompt"], data.get("context"), self.headers.get("X-AiShell-Browser"))})
             if len(parts) == 3 and parts[0] == "ask" and parts[2] == "cancel" and self._allowed():
                 job = bridge.jobs.get(parts[1])
                 if job:

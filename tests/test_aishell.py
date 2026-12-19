@@ -342,6 +342,70 @@ class AskTests(unittest.TestCase):
         self.assertEqual(cfg["mcpServers"]["aishell"]["args"][-3:], ["mcp", "--port", "8765"])
 
 
+LIVE_AGENT = r"""
+import json, sys, time
+for line in sys.stdin:
+    text = json.loads(line)["message"]["content"]
+    if "slow" in text:
+        time.sleep(1.5)
+    print(json.dumps({"type": "assistant", "session_id": "live-1", "message": {"content": [{"type": "text", "text": "got: " + text}]}}), flush=True)
+    print(json.dumps({"type": "result", "subtype": "success", "session_id": "live-1"}), flush=True)
+"""
+
+
+class LiveConversationTests(unittest.TestCase):
+    def setUp(self):
+        self.bridge = aishell.Bridge(agent_command="", live_agent=[sys.executable, "-c", LIVE_AGENT])
+        self.addCleanup(lambda: [j.cancel() for j in self.bridge.jobs.values()])
+
+    def wait(self, job, cond, what):
+        for _ in range(200):
+            events, done = job.since(0)
+            if cond(job, events, done):
+                return events
+            time.sleep(0.05)
+        self.fail(what)
+
+    def test_given_a_running_agent_when_the_owner_sends_more_then_it_reaches_the_same_agent(self):
+        jid = self.bridge.ask("slow first", {}, None)
+        job = self.bridge.jobs[jid]
+        self.assertTrue(job.busy)
+        self.assertEqual(self.bridge.say(jid, "second", {}, None), jid)
+        events = self.wait(job, lambda j, e, d: sum(x["kind"] == "turn" for x in e) == 2, "two turns")
+        said = [e["text"] for e in events if e["kind"] == "text"]
+        self.assertIn("slow first", said[0])
+        self.assertIn("second", said[1])
+        self.assertFalse(job.busy)
+        self.assertFalse(job.done, "the agent stays for the next request")
+
+    def test_given_an_idle_agent_when_the_idle_limit_passes_then_the_job_ends(self):
+        self.bridge.idle = 0.3
+        jid = self.bridge.ask("hello", {}, None)
+        job = self.bridge.jobs[jid]
+        events = self.wait(job, lambda j, e, d: d, "job ended after idling")
+        self.assertEqual(events[-1]["kind"], "done")
+
+    def test_given_an_ended_job_when_the_owner_sends_more_then_a_new_job_resumes_the_session(self):
+        self.bridge.idle = 0.3
+        jid = self.bridge.ask("hello", {}, None)
+        self.wait(self.bridge.jobs[jid], lambda j, e, d: d, "job ended")
+        nid = self.bridge.say(jid, "again", {}, None)
+        self.assertNotEqual(nid, jid)
+        argv = self.bridge.jobs[nid].argv
+        self.assertEqual(argv[argv.index("--resume") + 1], "live-1")
+
+    def test_the_default_agent_reads_stream_json_requests(self):
+        argv = aishell.default_agent_argv(8765)
+        self.assertEqual(argv[argv.index("--input-format") + 1], "stream-json")
+
+    def test_the_say_endpoint_is_closed_to_web_pages(self):
+        s = Server(agent="")
+        try:
+            self.assertEqual(s.req("POST", "/ask/1/say", {"prompt": "x"}, {"Origin": "https://evil.example"})[0], 403)
+        finally:
+            s.close()
+
+
 class StreamJsonTests(unittest.TestCase):
     def test_assistant_text_and_tool_calls_become_events(self):
         line = json.dumps({"type": "assistant", "message": {"content": [

@@ -74,7 +74,8 @@ HTTP endpoints:
 | `POST /result` | extension | `{ id, result }` for a command. |
 | `POST /cmd` | agent | Queue a command for a browser and wait for its result: `bridgeTimeout` seconds (default 120) and `browser` (§4.1), fields the bridge removes before the command goes on. A command's own `timeout` (ms to wait for an element) passes through untouched. |
 | `POST /ask` | extension | Start an ask job `{ prompt, context, after? }` for the asking browser; `after` is the window's previous job, which the new one continues. Answers `{ job }`. |
-| `GET /ask/<job>?from=<n>` | extension | Events of the job from index `n`, and whether it has finished. |
+| `GET /ask/<job>?from=<n>` | extension | Events of the job from index `n`, whether it is busy and whether it has ended. |
+| `POST /ask/<job>/say` | extension | Another request `{ prompt, context }` to the job's running agent; answers `{ job }`, a new job continuing the conversation when this one has ended. |
 | `POST /ask/<job>/cancel` | extension | Stop the job. |
 | `GET /status` | anyone with the header | `{ ok, version, extension: <seconds since the last poll of any browser, or null>, browsers }`. |
 | `GET /browsers` | anyone with the header | `{ browsers: [{ name, product, idle }] }`: the connected browsers, `idle` seconds since each last polled. |
@@ -173,27 +174,31 @@ a tool call names none.
   sends `{ prompt, context: { url, title } }` of the tab that was active when the window opened.
 - The port must be on: the agent acts through it. If it is off, the window says so and offers to
   switch it on.
-- The bridge runs the **agent command** with the prompt on stdin. Default:
-  `claude -p --output-format stream-json --verbose --strict-mcp-config --mcp-config <aishell mcp>
-  --allowedTools mcp__aishell --append-system-prompt <browser instructions>`. The environment variable
-  The default agent runs in Claude Code's permission mode `auto` (`--permission-mode`): a headless agent
-  cannot ask the owner, and in `auto` every action outside the allow list is judged by Claude Code's own
-  safety check instead of being refused. `AISHELL_PERMISSION_MODE` picks another mode (`dontAsk` keeps
-  the agent to the allow list). `AISHELL_AGENT` replaces it (a shell command line; it receives the prompt on stdin and its stdout is
-  shown line by line).
-- `claude` is looked up on `PATH`, then in its usual install places `~/.local/bin/claude` and
-  `~/.claude/local/claude` (on Windows with an extension from `PATHEXT`, e.g. `claude.exe`): a bridge started as a service sees only a minimal `PATH`. When no agent can
-  be started, the job ends with an error naming what was missing and `AISHELL_AGENT`, then
-  `agent did not start`.
-- Events shown in the window: the agent's text, each tool it calls, errors, and the end of the job.
-  Stream-JSON lines are interpreted; other lines are shown as text.
-- **One window, one conversation.** Every request after the first names the window's previous job in
-  `after`, and the agent continues that conversation instead of starting from nothing: the default
-  agent is started with `--resume <session id>`, the id it reported in its stream-json output (any
-  line's `session_id`). An agent without a session id (an `AISHELL_AGENT` command) receives the
-  earlier requests and its own answers ahead of the new request. Closing the window ends the
-  conversation; a new window starts a new one.
-- Closing the window does not stop the job; *Stop* does.
+- The bridge runs the **agent command**. Default: `claude -p --input-format stream-json
+  --output-format stream-json --verbose --permission-mode auto --strict-mcp-config --mcp-config <aishell
+  mcp> --allowedTools mcp__aishell --append-system-prompt <browser instructions>`.
+  - It runs in Claude Code's permission mode `auto`: a headless agent cannot ask the owner, and in `auto`
+    every action outside the allow list is judged by Claude Code's own safety check instead of being
+    refused. `AISHELL_PERMISSION_MODE` picks another mode (`dontAsk` keeps the agent to the allow list).
+  - `claude` is looked up on `PATH`, then in its usual install places `~/.local/bin/claude` and
+    `~/.claude/local/claude` (on Windows with an extension from `PATHEXT`, e.g. `claude.exe`): a bridge
+    started as a service sees only a minimal `PATH`. When no agent can be started, the job ends with an error naming what was missing and `AISHELL_AGENT`, then
+    `agent did not start`.
+  - `AISHELL_AGENT` replaces it: a shell command line that receives one request on stdin and whose
+    stdout is shown line by line; it runs once per request.
+- **One window, one live conversation.** The default agent stays running for the window: each request
+  is written to its stdin as a stream-json user message, also while it is still working on an earlier
+  one, which it then takes into account at once. The window's input is never locked.
+  - The job is **busy** from a request until the agent's next `result` line, which ends the turn
+    (`finished`). *Stop* is offered while it is busy and ends the agent.
+  - After 30 minutes without a request (`AISHELL_IDLE` seconds) the bridge closes the agent's stdin and
+    the job ends; so does *Stop*. A request to an ended job starts a new one that continues the
+    conversation: the default agent with `--resume <session id>` (the `session_id` of its stream-json
+    output), an `AISHELL_AGENT` command with the earlier requests and its answers ahead of the new one.
+  - Closing the window does not stop the agent; the idle limit does. A new window starts a new
+    conversation.
+- Events shown in the window: the agent's text, each tool it calls, errors, the end of each turn and
+  the end of the job. Stream-JSON lines are interpreted; other lines are shown as text.
 
 ## 8. Handoff (temporary → permanent)
 
