@@ -17,6 +17,7 @@ import argparse
 import base64
 import itertools
 import json
+import mimetypes
 import os
 from collections import deque
 import shlex
@@ -73,9 +74,10 @@ COMMANDS = {
     "scroll": _on_element("Scroll an element into view, or the page by y pixels.", {"y": "number"}, [], False),
     "wait": _command("Wait for an element to appear, or for ms milliseconds.", {**ELEMENT, "ms": "number"}, [], ["selector", "text", "ms"]),
     "eval": _command("Evaluate a JavaScript expression in the page and return its JSON value (subject to the page's CSP).", {"code": "string"}, ["code"]),
+    "upload": _on_element("Put local files into a file input, as if the owner had picked them.", {"files": "array"}, ["files"]),
 }
 
-_PY_TYPES = {"string": (str,), "number": (int, float), "boolean": (bool,)}
+_PY_TYPES = {"string": (str,), "number": (int, float), "boolean": (bool,), "array": (list,)}
 
 
 def validate(cmd):
@@ -92,7 +94,7 @@ def validate(cmd):
     for k, t in spec["args"].items():
         v = cmd.get(k)
         if v is not None and (not isinstance(v, _PY_TYPES[t]) or (t == "number" and isinstance(v, bool))):
-            return f"{name}: {k} must be a {t}"
+            return f"{name}: {k} must be a {'list' if t == 'array' else t}"
     tab = cmd.get("tab")
     if tab is not None and tab not in ("active", "agent") and not (isinstance(tab, int) and not isinstance(tab, bool)):
         return f'{name}: tab must be "active", "agent" or a tab id'
@@ -537,6 +539,29 @@ def make_server(bridge, port):
 # ---------------------------------------------------------------------------------------------------
 # Agent side: send commands to a running bridge
 
+UPLOAD_LIMIT = 32 * 1024 * 1024
+
+
+def attach_files(cmd):
+    """upload (spec §5): the agent side reads the listed paths and sends their contents; ValueError if it cannot."""
+    if cmd.get("cmd") != "upload" or not isinstance(cmd.get("files"), list):
+        return cmd
+    out, total = [], 0
+    for f in cmd["files"]:
+        if isinstance(f, dict):  # already attached
+            out.append(f)
+            continue
+        p = Path(str(f)).expanduser()
+        if not p.is_file():
+            raise ValueError(f"upload: no such file {f}")
+        total += p.stat().st_size
+        if total > UPLOAD_LIMIT:
+            raise ValueError(f"upload: more than {UPLOAD_LIMIT // (1024 * 1024)} MiB in all")
+        out.append({"name": p.name, "type": mimetypes.guess_type(p.name)[0] or "application/octet-stream",
+                    "data": base64.b64encode(p.read_bytes()).decode()})
+    return {**cmd, "files": out}
+
+
 def send(cmd, port=DEFAULT_PORT, timeout=120):
     req = urllib.request.Request(f"http://127.0.0.1:{port}/cmd", json.dumps({**cmd, "bridgeTimeout": timeout}).encode(),
                                  {"X-AiShell": "1", "Content-Type": "application/json"})
@@ -563,7 +588,7 @@ def bridge_running(port):
 # ---------------------------------------------------------------------------------------------------
 # MCP server (spec §6)
 
-_JSON_TYPES = {"string": "string", "number": "number", "boolean": "boolean"}
+_JSON_TYPES = {"string": "string", "number": "number", "boolean": "boolean", "array": "array"}
 _COMMON = {
     "tab": {"description": 'Target tab: "active" (default), "agent" (a dedicated tab) or a numeric tab id.',
             "anyOf": [{"type": "string", "enum": ["active", "agent"]}, {"type": "integer"}]},
@@ -574,7 +599,7 @@ _COMMON = {
 _ARG_DOCS = {
     "selector": "CSS selector of the element.", "text": "Exact visible text of the button, link, label or option.",
     "timeout": "Milliseconds to wait for the element (default 10000).", "url": "Absolute URL.",
-    "value": "The value to enter.", "key": "Key name as in KeyboardEvent.key.", "ms": "Milliseconds.",
+    "files": "Absolute paths of local files; the bridge reads them (at most 32 MiB in all).", "value": "The value to enter.", "key": "Key name as in KeyboardEvent.key.", "ms": "Milliseconds.",
     "y": "Pixels to scroll down (negative: up).", "chars": "Characters of visible text to return (default 1500).",
     "code": "JavaScript expression.", "clear": "Clear the editor first.",
     "depth": "How many levels to descend (default 12).", "limit": "Most elements to return (default 400).",
@@ -598,7 +623,8 @@ _RESOURCES = [
 def tool_list():
     tools = []
     for name, spec in COMMANDS.items():
-        props = {k: {"type": _JSON_TYPES[t], "description": _ARG_DOCS.get(k, k)} for k, t in spec["args"].items()}
+        props = {k: {"type": _JSON_TYPES[t], "description": _ARG_DOCS.get(k, k), **({"items": {"type": "string"}} if t == "array" else {})}
+                 for k, t in spec["args"].items()}
         doc = spec["doc"] + (f" Needs one of: {', '.join(spec['anyOf'])}." if spec["anyOf"] else "")
         tools.append({"name": f"browser_{name}", "description": doc,
                       "inputSchema": {"type": "object", "properties": {**props, **_COMMON}, "required": spec["required"]}})
@@ -713,6 +739,10 @@ class Mcp:
         if cmd_name not in COMMANDS:
             return self._text(f"unknown tool {name}", True)
         cmd = {"cmd": cmd_name, **args}
+        try:
+            cmd = attach_files(cmd)
+        except ValueError as e:
+            return self._text(str(e), True)
         if self.browser and not cmd.get("browser"):
             cmd["browser"] = self.browser
         result = self.submit(cmd, 120) or {}
@@ -781,7 +811,11 @@ def main(argv=None):
     elif a.action == "browsers":
         print(json.dumps(get_json(port, "/browsers"), indent=2))
     elif a.action == "send":
-        print(json.dumps(send({**target, **json.loads(a.json)}, port), ensure_ascii=False)[:4000])
+        try:
+            cmd = attach_files({**target, **json.loads(a.json)})
+        except ValueError as e:
+            sys.exit(str(e))
+        print(json.dumps(send(cmd, port), ensure_ascii=False)[:4000])
     elif a.action == "shot":
         r = send({"cmd": "screenshot", **target}, port)
         if "png" not in r:

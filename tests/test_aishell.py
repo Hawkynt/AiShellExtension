@@ -504,6 +504,40 @@ class McpTests(unittest.TestCase):
         r = self.call("tools/call", {"name": "browser_screenshot", "arguments": {}})
         self.assertEqual(r["result"]["content"][0], {"type": "image", "data": "AAAA", "mimeType": "image/png"})
 
+    def test_an_upload_reads_the_files_and_sends_their_contents(self):
+        d = Path(tempfile.mkdtemp(prefix="aishell-up-", dir=os.environ.get("TMPDIR")))
+        try:
+            (d / "cover.png").write_bytes(b"\x89PNG-bytes")
+            r = self.call("tools/call", {"name": "browser_upload", "arguments": {"selector": "input[type=file]", "files": [str(d / "cover.png")]}})
+            self.assertFalse(r["result"]["isError"])
+            self.assertEqual(self.sent[-1]["files"], [{"name": "cover.png", "type": "image/png", "data": "iVBORy1ieXRlcw=="}])
+        finally:
+            shutil.rmtree(d)
+
+    def test_an_upload_of_a_missing_file_is_refused_before_sending(self):
+        r = self.call("tools/call", {"name": "browser_upload", "arguments": {"selector": "input", "files": ["/no/such/file.png"]}})
+        self.assertTrue(r["result"]["isError"])
+        self.assertIn("/no/such/file.png", r["result"]["content"][0]["text"])
+        self.assertEqual(self.sent, [])
+
+    def test_an_upload_over_the_limit_is_refused(self):
+        d = Path(tempfile.mkdtemp(prefix="aishell-up-", dir=os.environ.get("TMPDIR")))
+        try:
+            (d / "a.bin").write_bytes(b"x" * 10)
+            old, aishell.UPLOAD_LIMIT = aishell.UPLOAD_LIMIT, 5
+            try:
+                with self.assertRaises(ValueError):
+                    aishell.attach_files({"cmd": "upload", "selector": "input", "files": [str(d / "a.bin")]})
+            finally:
+                aishell.UPLOAD_LIMIT = old
+        finally:
+            shutil.rmtree(d)
+
+    def test_the_upload_tool_takes_a_list_of_paths(self):
+        tools = {t["name"]: t for t in self.call("tools/list")["result"]["tools"]}
+        self.assertEqual(tools["browser_upload"]["inputSchema"]["properties"]["files"]["type"], "array")
+        self.assertEqual(tools["browser_upload"]["inputSchema"]["properties"]["files"]["items"], {"type": "string"})
+
     def test_unknown_tools_and_methods_are_errors(self):
         self.assertTrue(self.call("tools/call", {"name": "rm_rf", "arguments": {}})["result"]["isError"])
         self.assertEqual(self.call("nope")["error"]["code"], -32601)

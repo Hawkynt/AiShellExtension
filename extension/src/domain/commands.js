@@ -32,6 +32,7 @@ export const COMMANDS = {
   scroll: onElement('Scroll an element into view, or the page by y pixels.', { y: 'number' }, [], false),
   wait: command('Wait for an element to appear, or for ms milliseconds.', { ...ELEMENT, ms: 'number' }, [], ['selector', 'text', 'ms']),
   eval: command('Evaluate a JavaScript expression in the page and return its JSON value (subject to the page\'s CSP).', { code: 'string' }, ['code']),
+  upload: onElement('Put local files into a file input, as if the owner had picked them.', { files: 'array' }, ['files']),
 };
 
 const MAIN_ARG = ['url', 'selector', 'text', 'key', 'code'];
@@ -44,6 +45,7 @@ export function validate(cmd) {
   for (const r of spec.required) if (cmd[r] === undefined) return `${name} needs ${r}`;
   if (spec.anyOf.length && !spec.anyOf.some((k) => cmd[k] !== undefined)) return `${name} needs one of ${spec.anyOf.join(', ')}`;
   for (const [k, type] of Object.entries(spec.args)) {
+    if (type === 'array') { if (cmd[k] !== undefined && !Array.isArray(cmd[k])) return `${name}: ${k} must be a list`; continue; }
     if (cmd[k] !== undefined && typeof cmd[k] !== type) return `${name}: ${k} must be a ${type}`;
   }
   if (cmd.tab !== undefined && !(cmd.tab === 'active' || cmd.tab === 'agent' || Number.isInteger(cmd.tab))) {
