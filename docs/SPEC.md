@@ -131,9 +131,10 @@ option or menu item). Commands that need an element wait up to `timeout` ms (def
 | `scroll` | element? or `y` | scrolls the element into view, or the page by `y` pixels |
 | `wait` | element or `ms` | waits for the element or for `ms` |
 | `eval` | `code` | `value`: JSON of the expression's result, evaluated in the page (subject to the page's CSP) |
+| `upload` | element, `files` | puts local files into a file input (`<input type=file>`) as if the owner had picked them, then fires `input` and `change`; `value`: the file names. `files` is a list of absolute paths; the agent side (`aishell send`, `aishell mcp`) reads them and sends `{ name, type, data }` (data base64) to the browser, at most 32 MiB in all. A missing file, a directory or a larger total is refused before anything is sent; an element that is not a file input answers `{ error: "not a file input" }` |
 
 A command name outside this table answers `{ error: "unknown command <name>" }` without touching a tab.
-Validation (known name, required arguments present and of the right type) happens before execution.
+Validation (known name, required arguments present and of the right type) happens before execution. Argument types are `string`, `number`, `boolean` and `array` (a JSON list).
 
 Every executed command is appended to the step log of its tab (last 60 entries kept, 18 shown).
 

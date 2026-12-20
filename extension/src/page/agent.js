@@ -127,6 +127,20 @@
       el.dispatchEvent(new Event('change', { bubbles: true }));
       return { ok: true };
     },
+    async upload(cmd) {
+      const el = await element(cmd);
+      if (!(el instanceof HTMLInputElement) || el.type !== 'file') throw new Error('not a file input');
+      const dt = new DataTransfer();
+      for (const f of cmd.files) {
+        const bin = atob(f.data), bytes = new Uint8Array(bin.length);
+        for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+        dt.items.add(new File([bytes], f.name, { type: f.type || 'application/octet-stream' }));
+      }
+      el.files = dt.files;
+      el.dispatchEvent(new Event('input', { bubbles: true }));
+      el.dispatchEvent(new Event('change', { bubbles: true }));
+      return { ok: true, value: [...el.files].map((f) => f.name) };
+    },
     async type(cmd) {
       const el = await element(cmd);
       el.click(); el.focus(); await sleep(150);

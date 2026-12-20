@@ -7,7 +7,7 @@ import { normalizeTurns, toMarkdown, handoffPrompt, exportFileName, HANDOFF_INLI
 
 test('every spec §5 command is known', () => {
   const spec = ['tabs', 'open', 'navigate', 'activate', 'back', 'forward', 'reload', 'close', 'screenshot',
-    'inspect', 'outline', 'text', 'click', 'fill', 'type', 'select', 'press', 'scroll', 'wait', 'eval'];
+    'inspect', 'outline', 'text', 'click', 'fill', 'type', 'select', 'press', 'scroll', 'wait', 'eval', 'upload'];
   assert.deepEqual(Object.keys(COMMANDS).sort(), spec.sort());
 });
 
@@ -131,4 +131,11 @@ test('open comes to the front unless asked to stay in the background', () => {
   assert.deepEqual(openProperties({ cmd: 'open', url: 'https://x/' }), { url: 'https://x/', active: true });
   assert.deepEqual(openProperties({ cmd: 'open', url: 'https://x/', background: true }), { url: 'https://x/', active: false });
   assert.equal(validate({ cmd: 'open', url: 'https://x/', background: 'yes' }), 'open: background must be a boolean');
+});
+
+test('given an upload, then files must be a list and an element is needed', () => {
+  assert.equal(validate({ cmd: 'upload', selector: 'input[type=file]' }), 'upload needs files');
+  assert.equal(validate({ cmd: 'upload', selector: 'input', files: 'a.png' }), 'upload: files must be a list');
+  assert.equal(validate({ cmd: 'upload', files: [] }), 'upload needs one of selector, text');
+  assert.equal(validate({ cmd: 'upload', selector: 'input', files: [{ name: 'a.png', type: 'image/png', data: 'AA==' }] }), null);
 });
