@@ -428,7 +428,7 @@ the owner can talk to Bing, then ask a local agent to work with what Bing said.
 | `gemini` | Gemini | `https://gemini.google.com/app`, temporary chat switched on before the first prompt | no: temporary chat |
 | `google` | Google AI Mode | `https://www.google.com/search?udm=50&q=<first prompt>` | in the account's AI Mode history |
 | `bing` | Bing AI Mode | `https://www.bing.com/copilotsearch?q=<first prompt>` (Copilot itself needs a Microsoft sign-in) | in Bing's history |
-| `jina` | jina.ai reader | `https://r.jina.ai/<url>`, the prompt is the URL; no tab | — |
+| `jina` | jina.ai reader | `https://r.jina.ai/<url>`, the prompt is the address (see *Reader*); no tab | — |
 
 A service that wants a sign-in shows its sign-in page in the service tab; the owner signs in there.
 
@@ -465,10 +465,14 @@ and when its talk is deleted; the talk itself stays.
 
 **Reader.** `GET https://r.jina.ai/<url>` with `X-Return-Format: markdown`; the answer's `Title:` and
 `URL Source:` lines give `title` and `url`, the rest is `markdown`. An HTTP error answers
-`{ error: "reader: HTTP <status>" }`.
+`{ error: "reader: HTTP <status>" }`. The address a prompt to `jina` reads: an `http(s)` URL as it is; a
+bare host such as `example.org/page` with `https://` in front; an empty prompt the talk's page again, or
+in a new talk the page the window was opened from. Any other text is refused with `the reader reads web
+pages: give an address (https://…); to ask about this page, pick an AI`.
 
 **Talk window.** The menu item *Talk to an online AI…* opens it; *Read this page as Markdown* opens it
-reading the current tab through the reader. It shows the talks (newest first), a service picker for a
+reading the current tab through the reader. With `jina` picked, the prompt box starts with the address of
+the page the window was opened from, so Enter reads it. It shows the talks (newest first), a service picker for a
 new talk, the turns rendered as Markdown with their pictures, a prompt box and, while a service answers,
 `<service> is answering…`. *Show tab* brings the service tab to the front, *Save* writes the talk in an
 §8.1 format (Markdown in a dialect, HTML, PDF, Word, PowerPoint, Excel, text) to the download folder,

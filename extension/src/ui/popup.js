@@ -58,7 +58,7 @@ async function load() {
     window.close();
   };
   $('read').disabled = !/^https?:/.test(tab?.url || '');
-  $('talk').onclick = () => talkWindow();
+  $('talk').onclick = () => talkWindow(/^https?:/.test(tab?.url || '') ? `?from=${encodeURIComponent(tab.url)}` : '');
   $('read').onclick = () => talkWindow(`?read=${encodeURIComponent(tab.url)}`);
   const run = (type, busy) => async () => {
     $('status').textContent = busy;

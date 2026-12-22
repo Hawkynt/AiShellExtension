@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import vm from 'node:vm';
 import { h } from './fakedom.mjs';
-import { SERVICES, startUrl, onService, readerUrl, parseReader, firstPromptMax } from '../extension/src/domain/services.js';
+import { SERVICES, startUrl, onService, readerUrl, readerTarget, parseReader, firstPromptMax } from '../extension/src/domain/services.js';
 import { newTalk, withTurn, placeAnswer, summary, talkMarkdown, contextPrompt, talkModel, page, TITLE_MAX } from '../extension/src/domain/talks.js';
 import { validate, deadline, describe } from '../extension/src/domain/commands.js';
 
@@ -197,4 +197,14 @@ test('given quotes, rules, images and page controls, then controls and icons are
     h('button', {}, 'Copy'), h('span', { class: 'sr-only' }, 'ChatGPT said:'), h('svg', {}, 'icon'),
     h('p', {}, 'end')));
   assert.equal(md, '> quoted\n>\n> twice\n\n---\n\n![chart](https://x.y/a.png)\n\nend');
+});
+
+test('given a prompt to the reader, when its address is taken, then URLs, bare hosts and an empty prompt resolve and other text is refused', () => {
+  assert.equal(readerTarget('https://example.org/a?b=1'), 'https://example.org/a?b=1');
+  assert.equal(readerTarget('  example.org/page  '), 'https://example.org/page');
+  assert.equal(readerTarget('', 'https://news.example/x'), 'https://news.example/x');
+  assert.equal(readerTarget('   '), null);
+  assert.equal(readerTarget('what is this page about?', 'https://news.example/x'), null);
+  assert.equal(readerTarget('summarize it'), null);
+  assert.equal(readerTarget('ftp://example.org/file'), null);
 });

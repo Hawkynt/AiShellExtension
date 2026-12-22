@@ -1,6 +1,6 @@
 // Talks with online AIs and the reader (spec §11): storage, service tabs and asking.
 import { api, sleep, waitLoaded, ownerWindowId } from './platform.js';
-import { SERVICES, startUrl, onService, readerUrl, parseReader, firstPromptMax } from '../domain/services.js';
+import { SERVICES, startUrl, onService, readerUrl, readerTarget, READER_REFUSAL, parseReader, firstPromptMax } from '../domain/services.js';
 import { newTalk, withTurn, placeAnswer, summary, talkMarkdown, contextPrompt, page } from '../domain/talks.js';
 import { ASK_WAIT } from '../domain/commands.js';
 import { startJob, jobDone } from './jobs.js';
@@ -192,6 +192,12 @@ async function awaitAnswer(tabId, service, before) {
 
 /** Sends the prompt to the talk's service and stores both turns; answers { talk, answer, visuals }. */
 export async function askTalk(talk, prompt, progress = () => {}) {
+  let target = null;
+  if (SERVICES[talk.service].reader) {
+    target = readerTarget(prompt, talk.url);
+    if (!target) throw new Error(READER_REFUSAL);
+    if (!prompt.trim()) prompt = target;
+  }
   asking.add(talk.id);
   const keepAlive = setInterval(() => api.runtime.getPlatformInfo(), 20000); // an answer can outlast the idle timeout
   let current = withTurn({ ...talk, error: undefined }, 'user', prompt);
@@ -202,7 +208,7 @@ export async function askTalk(talk, prompt, progress = () => {}) {
     let url = current.url;
     if (SERVICES[talk.service].reader) {
       progress('reading the page');
-      const page = await readPage(prompt.trim());
+      const page = await readPage(target);
       markdown = page.title ? `# ${page.title}\n\n${page.markdown}` : page.markdown;
       url = page.url;
     } else {
