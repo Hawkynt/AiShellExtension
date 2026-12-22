@@ -3,7 +3,9 @@
 import { providerFor } from '../domain/providers.js';
 import { conversationIdFromUrl, conversationMeta, planHandoff, markMissing } from '../domain/chatgpt.js';
 import { normalizeTurns } from '../domain/transcript.js';
-import { placeVisuals, toMarkdownDoc, toHtmlDoc, toText, toTavern, toOoba, toOfficialJson, exportName, STYLE } from '../domain/export.js';
+import { placeVisuals, toMarkdownDoc, toHtmlDoc, toText, toTavern, toOoba, toOfficialJson, exportName, STYLE, FORMATS } from '../domain/export.js';
+
+export { FORMATS };
 import { DIALECTS, SLIDES, applyDialect } from '../domain/dialects.js';
 import { toDocx, toPptx, toXlsx } from '../domain/office.js';
 import { storedZip, fromBase64, toBase64 } from '../domain/zip.js';
@@ -13,19 +15,6 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const enc = new TextEncoder();
 const PART_HEIGHT = 16000;
 
-export const FORMATS = {
-  markdown: { label: 'Markdown', files: true },
-  html: { label: 'HTML', files: true },
-  pdf: { label: 'PDF', files: true },
-  docx: { label: 'Word', files: true },
-  pptx: { label: 'PowerPoint', files: true },
-  xlsx: { label: 'Excel', files: true },
-  png: { label: 'PNG image', files: true },
-  json: { label: 'JSON (ChatGPT data)', chatgpt: true },
-  tavern: { label: 'JSON for SillyTavern', chatgpt: true },
-  ooba: { label: 'JSON for text-generation-webui', chatgpt: true },
-  text: { label: 'Copy as text' },
-};
 
 async function inTab(tabId, func, ...args) {
   const [r] = await api.scripting.executeScript({ target: { tabId }, func, args });
@@ -313,32 +302,56 @@ export async function build(model, format, { folder = '', nearTab, report, diale
   }
 }
 
+/** Saves a file to the download folder; answers its absolute path once written (null if unknown). */
 export async function save(name, bytes, type) {
   const url = URL.createObjectURL(new Blob([bytes], { type }));
   try {
-    await api.downloads.download({ url, filename: name, saveAs: false });
+    const id = await api.downloads.download({ url, filename: name, saveAs: false });
+    return await downloaded(id);
   } finally {
     setTimeout(() => URL.revokeObjectURL(url), 60000);
   }
 }
 
+function downloaded(id, timeout = 120000) {
+  return new Promise((resolve) => {
+    const finish = async () => {
+      api.downloads.onChanged.removeListener(changed);
+      clearTimeout(timer);
+      const [item] = await api.downloads.search({ id }).catch(() => []);
+      resolve(item?.state === 'complete' ? item.filename : null);
+    };
+    const changed = (d) => { if (d.id === id && d.state && d.state.current !== 'in_progress') finish(); };
+    const timer = setTimeout(finish, timeout);
+    api.downloads.onChanged.addListener(changed);
+    api.downloads.search({ id }).then(([item]) => { if (item && item.state !== 'in_progress') finish(); }, finish);
+  });
+}
+
+/** Whether PDF export may print without asking (an agent's job has no click to ask from). */
+export async function pdfAllowed() {
+  if (IS_FIREFOX || !api.permissions?.contains) return true;
+  return api.permissions.contains({ permissions: ['debugger'] });
+}
+
 const zipName = (date = new Date()) => exportName({ provider: { id: 'chatgpt' }, title: 'export' }, 'zip', date);
 
 /** Exports the chat of a tab; answers a short summary. */
-export async function exportChat(tab, format, { visuals = true, report, dialect } = {}) {
+export async function exportChat(tab, format, { visuals = true, report, dialect, clipboard = true } = {}) {
   const spec = FORMATS[format];
   const model = await readChat(tab, { files: !!spec.files, visuals: visuals && !!spec.files, report });
   if (spec.chatgpt && !model.conversation) throw new Error('This format needs ChatGPT\'s conversation data, which could not be read.');
   if (format === 'text') {
+    if (!clipboard) return { done: `Read ${model.turns.length} turns.`, notes: model.notes, text: toText(model) };
     await navigator.clipboard.writeText(toText(model));
     return { done: 'Copied to the clipboard.', notes: model.notes };
   }
   const entries = await build(model, format, { nearTab: tab, report, dialect });
   if (!entries.length) return { done: 'Saved by the browser.', notes: model.notes };
-  if (entries.length === 1) await save(entries[0].name, entries[0].bytes, 'application/octet-stream');
-  else await save(exportName(model, 'zip'), storedZip(entries), 'application/zip');
+  const path = entries.length === 1 ? await save(entries[0].name, entries[0].bytes, 'application/octet-stream')
+    : await save(exportName(model, 'zip'), storedZip(entries), 'application/zip');
   const shown = model.files.filter((f) => f.name.startsWith('visual-')).length;
-  return { done: `Exported ${model.turns.length} turns${shown ? `, ${shown} rendered visual(s)` : ''}.`, notes: model.notes };
+  return { done: `Exported ${model.turns.length} turns${shown ? `, ${shown} rendered visual(s)` : ''}.`, notes: model.notes, files: path ? [path] : [] };
 }
 
 /** One page of the owner's ChatGPT conversations: { items: [{ id, title, update_time }], total }. */
@@ -383,7 +396,8 @@ export async function exportMany(tab, ids, format, { visuals = false, report, di
       failed.push(`${id}: ${e.message || e}`);
     }
   }
+  if (failed.length === ids.length) throw new Error(`No chat could be exported: ${failed.join('; ')}`);
   if (format === 'json') entries.push({ name: 'conversations.json', bytes: enc.encode(toOfficialJson(official)) });
-  if (entries.length) await save(zipName(), storedZip(entries), 'application/zip');
-  return { done: `Exported ${ids.length - failed.length} of ${ids.length} chats.`, notes: failed.length ? [`Failed: ${failed.join('; ')}`] : [] };
+  const path = entries.length ? await save(zipName(), storedZip(entries), 'application/zip') : null;
+  return { done: `Exported ${ids.length - failed.length} of ${ids.length} chats.`, notes: failed.length ? [`Failed: ${failed.join('; ')}`] : [], files: path ? [path] : [] };
 }

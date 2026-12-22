@@ -132,14 +132,35 @@ option or menu item). Commands that need an element wait up to `timeout` ms (def
 | `wait` | element or `ms` | waits for the element or for `ms` |
 | `eval` | `code` | `value`: JSON of the expression's result, evaluated in the page (subject to the page's CSP) |
 | `upload` | element, `files` | puts local files into a file input (`<input type=file>`) as if the owner had picked them, then fires `input` and `change`; `value`: the file names. `files` is a list of absolute paths; the agent side (`aishell send`, `aishell mcp`) reads them and sends `{ name, type, data }` (data base64) to the browser, at most 32 MiB in all. A missing file, a directory or a larger total is refused before anything is sent; an element that is not a file input answers `{ error: "not a file input" }` |
+| `chats` | `offset` (0) | `value: { items: [{ id, title, updated }], total }`: one page (100) of the owner's ChatGPT chats, read through the target tab, which must be a ChatGPT tab |
+| `permanent` | — | starts the handoff (§8) of the target tab's temporary chat; `job: id` |
+| `export` | `format`, `dialect`?, `visuals`? (true), `ids`? | starts an export (§8.1) of the target tab's chat in `format` (an §8.1 format id: `markdown`, `html`, `pdf`, `docx`, `pptx`, `xlsx`, `png`, `json`, `tavern`, `ooba`, `text`), Markdown in `dialect` (§8.1, default `gfm`); with `ids`, those ChatGPT chats into one zip; `job: id` |
+| `job` | `job` | `value: { state, progress, result }` of a job: `state` is `running`, `done` or `failed` |
 
 A command name outside this table answers `{ error: "unknown command <name>" }` without touching a tab.
 Validation (known name, required arguments present and of the right type) happens before execution. Argument types are `string`, `number`, `boolean` and `array` (a JSON list).
 
+**Jobs.** `permanent` and `export` take minutes. They answer at once with a job id and run on while the
+port goes on with the next command; `job` reports their `progress` line and, once done, the `result`:
+
+- `permanent`: what the handoff answers (`steps`, `files`, `notice`).
+- `export`: `done`, `notes` and `files`, the absolute paths of the saved files in the owner's download
+  folder (in Firefox a PDF is saved through the browser's own dialog and has no path). Format `text`
+  answers `text` instead and leaves the clipboard alone.
+- A failed job carries `error`; so does an export of several chats of which none could be read. Jobs live in the browser's session: a browser or extension restart
+  forgets them (`unknown job`).
+
+An export runs in an export window the extension opens behind the owner's current tab and closes when
+the job ends. PDF in a Chromium browser needs the permission the owner grants once from the export
+window (§8.1); without it the job fails and says so.
+
+**Owner only.** The port switch, the browser's name, the bridge port and *Ask AI* are not commands: no
+agent can open the port, rename a browser or start an agent.
+
 Every executed command is appended to the step log of its tab (last 60 entries kept, 18 shown).
 
 Every command has a **deadline** in the browser: `screenshot` 10 s; `open`, `navigate`, `back`,
-`forward`, `reload` 60 s; a command waiting for an element or for `ms` that wait plus 10 s (its
+`forward`, `reload` 60 s; `chats` 60 s; a command waiting for an element or for `ms` that wait plus 10 s (its
 `timeout` defaults to 10 000 ms); any other 30 s. A command past its deadline answers
 `{ error: "<cmd> did not finish within <n> s" }` and the port goes on with the next command; a
 screenshot adds that a hidden or covered window draws nothing in Chromium-based browsers and that

@@ -43,8 +43,9 @@ conversations you started in a temporary chat and then decided to keep.
   default, any command you like) carries it out in the current tab while you watch.
 - **Several browsers, one bridge** — Vivaldi, Firefox, Chrome, Edge … connect at the same time, each
   under its own name; an agent says which one to act in.
-- **MCP server** — `aishell mcp` gives Claude Code or any MCP client a `browser_*` tool per command,
-  and describes itself: what it can do, the rules, and which browsers are connected right now.
+- **MCP server** — `aishell mcp` gives Claude Code, Codex, Antigravity or any MCP client a `browser_*`
+  tool per command, including exporting a chat and making it permanent, and describes itself: what it
+  can do, the rules, and which browsers are connected right now.
 - **Make a temporary chat permanent** — reads a ChatGPT *Temporary Chat* or a Claude *incognito* chat
   and replays it in a normal chat, one exchange at a time: your question with its files goes in again,
   and the AI reproduces its old answer itself — re-running the code that drew charts and wrote files.
@@ -91,10 +92,12 @@ python3 aishell.py browsers                 # which browsers are connected
 python3 aishell.py send --browser firefox '{"cmd":"tabs"}'   # needed when several are
 ```
 
-Give Claude Code the browser as tools (it starts its own bridge when none is running):
+Give your agent the browser as tools (it starts its own bridge when none is running):
 
 ```bash
-claude mcp add aishell -- python3 /path/to/aishell.py mcp
+claude mcp add --scope user aishell -- python3 /path/to/aishell.py mcp   # Claude Code
+codex mcp add aishell -- python3 /path/to/aishell.py mcp                 # Codex
+agy mcp add aishell python3 /path/to/aishell.py mcp                      # Antigravity CLI
 ```
 
 Ask from inside the browser: with the bridge running and the port on, choose **Ask AI to do something
@@ -119,6 +122,9 @@ here…** and type, for example, *"summarize this page and open the first link a
 
 Commands (`{"cmd": …}`) and their arguments are listed in [docs/SPEC.md §5](docs/SPEC.md); every
 command takes `tab` (`"active"`, `"agent"` or a tab id) and `say` (the step-log text).
+`export` and `permanent` start a job and answer its id at once; `job` reports progress and, when done,
+the saved file paths. The port switch, the browser's name and *Ask AI* stay with you: they are not
+commands.
 
 ## 🛡️ Security
 

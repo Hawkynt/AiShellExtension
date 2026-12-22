@@ -2,6 +2,8 @@
 // commands go to the page agent (src/page/agent.js), injected on demand.
 import { api, sleep, waitLoaded, activeTab, ownerWindowId } from './platform.js';
 import { validate, describe, openProperties } from '../domain/commands.js';
+import { providerFor } from '../domain/providers.js';
+import { startPermanent, startExport, jobState } from './jobs.js';
 
 const logs = new Map(); // tabId -> [{ t, text }]
 
@@ -50,6 +52,15 @@ async function evalInPage(tab, code) {
   return r?.result ?? { error: 'no result' };
 }
 
+async function listChats(tabId, offset) {
+  await api.scripting.executeScript({ target: { tabId }, files: ['src/page/chatgpt-api.js'] });
+  const [r] = await api.scripting.executeScript({ target: { tabId }, args: [offset, 100], func: (o, l) => globalThis.__aishellChatGPT.list(o, l) });
+  const page = r?.result;
+  if (!page?.ok) return { error: page?.error || 'no answer from ChatGPT' };
+  const items = (page.value.items || []).map((c) => ({ id: c.id, title: c.title || '(untitled)', updated: c.update_time }));
+  return { ok: true, value: { items, total: page.value.total ?? null } };
+}
+
 async function showLog(tabId, log) {
   try { await injectAgent(tabId); await api.tabs.sendMessage(tabId, { type: 'aishell-log', log }); } catch { /* restricted page */ }
 }
@@ -69,6 +80,10 @@ export async function execute(cmd) {
       await waitLoaded(tab.id);
       await showLog(tab.id, note(tab.id, describe(cmd)));
       return { ok: true, tab: tab.id };
+    }
+    if (cmd.cmd === 'job') {
+      const job = await jobState(cmd.job);
+      return job ? { ok: true, value: job } : { error: `unknown job ${cmd.job}` };
     }
     const tab = await targetTab(cmd);
     const log = note(tab.id, describe(cmd));
@@ -98,6 +113,19 @@ export async function execute(cmd) {
       case 'eval':
         await showLog(tab.id, log);
         return evalInPage(tab, cmd.code);
+      case 'chats':
+        if (providerFor(tab.url)?.id !== 'chatgpt') return { error: `chats needs a ChatGPT tab (${tab.url})` };
+        await showLog(tab.id, log);
+        return listChats(tab.id, cmd.offset ?? 0);
+      case 'permanent':
+        if (!providerFor(tab.url)) return { error: `not a ChatGPT or Claude chat: ${tab.url}` };
+        await showLog(tab.id, log);
+        return { ok: true, job: startPermanent(tab.id) };
+      case 'export':
+        if (!providerFor(tab.url)) return { error: `not a ChatGPT or Claude chat: ${tab.url}` };
+        if (cmd.ids && providerFor(tab.url).id !== 'chatgpt') return { error: 'several chats are exported through a ChatGPT tab' };
+        await showLog(tab.id, log);
+        return { ok: true, job: startExport(tab, { format: cmd.format, dialect: cmd.dialect, visuals: cmd.visuals !== false, ids: cmd.ids }) };
       default:
         return inPage(tab, cmd, log);
     }

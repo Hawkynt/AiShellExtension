@@ -7,7 +7,8 @@ import { normalizeTurns, toMarkdown, handoffPrompt, exportFileName, HANDOFF_INLI
 
 test('every spec §5 command is known', () => {
   const spec = ['tabs', 'open', 'navigate', 'activate', 'back', 'forward', 'reload', 'close', 'screenshot',
-    'inspect', 'outline', 'text', 'click', 'fill', 'type', 'select', 'press', 'scroll', 'wait', 'eval', 'upload'];
+    'inspect', 'outline', 'text', 'click', 'fill', 'type', 'select', 'press', 'scroll', 'wait', 'eval', 'upload',
+    'chats', 'permanent', 'export', 'job'];
   assert.deepEqual(Object.keys(COMMANDS).sort(), spec.sort());
 });
 
@@ -116,6 +117,8 @@ test('every command has a deadline so a stuck browser API cannot stop the port',
   assert.equal(deadline({ cmd: 'wait', selector: '#x', timeout: 45000 }), 55000);
   assert.equal(deadline({ cmd: 'wait', ms: 3000 }), 13000);
   assert.equal(deadline({ cmd: 'tabs' }), 30000);
+  assert.equal(deadline({ cmd: 'chats' }), 60000);
+  assert.equal(deadline({ cmd: 'export', format: 'html' }), 30000, 'a job only has to start');
 });
 
 test('a command past its deadline answers an error naming it', async () => {
@@ -138,4 +141,20 @@ test('given an upload, then files must be a list and an element is needed', () =
   assert.equal(validate({ cmd: 'upload', selector: 'input', files: 'a.png' }), 'upload: files must be a list');
   assert.equal(validate({ cmd: 'upload', files: [] }), 'upload needs one of selector, text');
   assert.equal(validate({ cmd: 'upload', selector: 'input', files: [{ name: 'a.png', type: 'image/png', data: 'AA==' }] }), null);
+});
+
+test('given an export, then format and dialect must be ones the export knows (spec §5, §8.1)', () => {
+  assert.equal(validate({ cmd: 'export' }), 'export needs format');
+  assert.equal(validate({ cmd: 'export', format: 'odt' }), 'export: unknown format odt (markdown, html, pdf, docx, pptx, xlsx, png, json, tavern, ooba, text)');
+  assert.equal(validate({ cmd: 'export', format: 'markdown', dialect: 'wiki' }), 'export: unknown dialect wiki (gfm, glfm, commonmark, obsidian, pandoc, markdown, basic)');
+  assert.equal(validate({ cmd: 'export', format: 'html', ids: 'abc' }), 'export: ids must be a list');
+  assert.equal(validate({ cmd: 'export', format: 'text', ids: ['a'] }), 'export: text exports one chat, not several');
+  assert.equal(validate({ cmd: 'export', format: 'markdown', dialect: 'basic', visuals: false, ids: ['a', 'b'] }), null);
+});
+
+test('given a job query, then it needs the job id', () => {
+  assert.equal(validate({ cmd: 'job' }), 'job needs job');
+  assert.equal(validate({ cmd: 'job', job: 'j1' }), null);
+  assert.equal(validate({ cmd: 'permanent', tab: 4 }), null);
+  assert.equal(validate({ cmd: 'chats', offset: 100 }), null);
 });
