@@ -12,14 +12,14 @@ export function manifest(target, version) {
     name: 'AI Shell',
     short_name: 'AI Shell',
     version,
-    description: 'Let a local AI agent steer this browser while you allow it, ask an AI to act in the browser, and keep temporary ChatGPT/Claude chats.',
+    description: 'Let a local AI agent steer this browser while you allow it, ask an AI to act in the browser, talk to online AIs and keep temporary ChatGPT/Claude chats.',
     icons: { 16: 'icons/icon-16.png', 32: 'icons/icon-32.png', 48: 'icons/icon-48.png', 128: 'icons/icon-128.png' },
     action: {
       default_title: 'AI Shell',
       default_popup: 'src/ui/popup.html',
       default_icon: { 16: 'icons/icon-16.png', 32: 'icons/icon-32.png' },
     },
-    permissions: ['tabs', 'scripting', 'storage', 'alarms', 'downloads'],
+    permissions: ['tabs', 'scripting', 'storage', 'unlimitedStorage', 'alarms', 'downloads'],
     host_permissions: ['<all_urls>'],
   };
   if (target === 'chromium') {

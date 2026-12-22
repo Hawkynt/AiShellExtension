@@ -1,4 +1,4 @@
-// Jobs (spec §5): permanent and export run for minutes, so the command answers a job id at once and
+// Jobs (spec §5): permanent, export and a long ask run for minutes, so the command answers a job id at once and
 // the port goes on; `job` reads the state. Kept in memory and mirrored to the session storage, so a
 // restarted service worker can still tell a finished job from one it lost.
 import { api } from './platform.js';
@@ -7,6 +7,7 @@ import { makePermanent } from './handoff.js';
 const KEEP = 20;
 const jobs = new Map(); // id -> { state, progress, result }
 const exports = new Map(); // id -> { spec, tabId, done(result) }
+const finished = new Map(); // id -> promise of the result, while the job is known
 let seq = 0;
 
 async function remember(id, job) {
@@ -18,17 +19,24 @@ async function remember(id, job) {
   await api.storage.session.set({ jobs: stored });
 }
 
-function start(kind, work) {
+/** Starts work as a job; answers its id. */
+export function startJob(kind, work) {
   const id = `${kind}-${Date.now().toString(36)}-${++seq}`;
   const job = { state: 'running', progress: 'starting', result: null };
   remember(id, job);
   const progress = (text) => { job.progress = text; };
-  work(progress).then(
-    (result) => remember(id, { state: result?.error ? 'failed' : 'done', progress: '', result }),
-    (e) => remember(id, { state: 'failed', progress: '', result: { error: String(e?.message || e) } }),
-  );
+  const result = work(progress).then((r) => r, (e) => ({ error: String(e?.message || e) }));
+  finished.set(id, result);
+  result.then((r) => {
+    remember(id, { state: r?.error ? 'failed' : 'done', progress: '', result: r });
+    setTimeout(() => finished.delete(id), 60000);
+  });
   return id;
 }
+const start = startJob;
+
+/** The result of a job once it ends ({ error } when it failed). */
+export const jobDone = (id) => finished.get(id) ?? Promise.resolve({ error: `unknown job ${id}` });
 
 /** The state of a job, or null when it is unknown. */
 export async function jobState(id) {

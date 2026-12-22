@@ -1,4 +1,4 @@
-// The toolbar menu: port switch, Ask AI, chat handoff and export (spec §3, §7, §8).
+// The toolbar menu: port switch, Ask AI, talks, chat handoff and export (spec §3, §7, §8, §11).
 // Opened outside the extension (no runtime id) it shows deterministic demo data, used for the screenshots.
 import { providerFor } from '../domain/providers.js';
 
@@ -52,6 +52,14 @@ async function load() {
     await api.windows.create({ url: api.runtime.getURL(`src/ui/ask.html?tab=${tab?.id ?? ''}`), type: 'popup', width: 440, height: 620 });
     window.close();
   };
+  const talkWindow = async (query = '') => {
+    if (demo) return;
+    await api.windows.create({ url: api.runtime.getURL(`src/ui/talk.html${query}`), type: 'popup', width: 820, height: 680 });
+    window.close();
+  };
+  $('read').disabled = !/^https?:/.test(tab?.url || '');
+  $('talk').onclick = () => talkWindow();
+  $('read').onclick = () => talkWindow(`?read=${encodeURIComponent(tab.url)}`);
   const run = (type, busy) => async () => {
     $('status').textContent = busy;
     const r = await send({ type, tabId: tab.id });

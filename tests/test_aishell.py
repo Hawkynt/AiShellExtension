@@ -550,6 +550,34 @@ class McpTests(unittest.TestCase):
         self.assertEqual(lines[1]["error"]["code"], -32700)
 
 
+class TalkToolTests(unittest.TestCase):
+    """Talks with online AIs over MCP (spec §5, §11)."""
+
+    def setUp(self):
+        self.timeouts = []
+        self.mcp = aishell.Mcp(lambda cmd, timeout: self.timeouts.append((cmd["cmd"], timeout)) or {"ok": True},
+                               status=lambda: {"ok": True, "version": aishell.VERSION, "browsers": BROWSERS})
+
+    def call(self, name, args):
+        return self.mcp.handle({"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {"name": name, "arguments": args}})
+
+    def test_given_a_long_wait_when_asking_then_the_bridge_waits_longer_than_the_browser(self):
+        self.call("browser_ask", {"service": "bing", "prompt": "hi", "browser": "vivaldi"})
+        self.call("browser_ask", {"talk": "t1", "prompt": "more", "wait": 300000, "browser": "vivaldi"})
+        self.call("browser_talks", {"browser": "vivaldi"})
+        self.assertEqual(self.timeouts, [("ask", 120), ("ask", 330.0), ("talks", 120)])
+
+    def test_the_guide_explains_talks_and_the_reader(self):
+        text = aishell.guide({"browsers": BROWSERS})
+        for word in ("browser_ask", "browser_reader", "browser_talks", "jina", "bing"):
+            self.assertIn(word, text)
+
+    def test_given_an_unknown_service_then_the_bridge_refuses_it(self):
+        self.assertEqual(aishell.validate({"cmd": "ask", "prompt": "x", "service": "copilot"}),
+                         "ask: unknown service copilot (chatgpt, claude, gemini, google, bing, jina)")
+        self.assertIsNone(aishell.validate({"cmd": "ask", "prompt": "x", "talk": "t1"}))
+
+
 class SharedTableTests(unittest.TestCase):
     def test_the_python_table_matches_the_extension_table(self):
         import subprocess

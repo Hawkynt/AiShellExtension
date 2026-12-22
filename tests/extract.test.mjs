@@ -5,45 +5,7 @@ import { readFileSync } from 'node:fs';
 import vm from 'node:vm';
 import { PROVIDERS } from '../extension/src/domain/providers.js';
 
-// --- a fake DOM just rich enough for the extractor: tags, attributes, classes, text, simple selectors
-class El {
-  constructor(tag, attrs = {}, kids = []) {
-    this.tagName = tag.toUpperCase();
-    this.attrs = attrs;
-    this.childNodes = [];
-    this.parentElement = null;
-    for (const k of kids) this.append(k);
-  }
-  get children() { return this.childNodes.filter((c) => c instanceof El); }
-  append(k) { const node = typeof k === 'string' ? new Text(k) : k; node.parentElement = this; this.childNodes.push(node); }
-  get innerText() { return this.childNodes.map((c) => c.innerText).filter((t) => t !== '').join('\n'); }
-  get textContent() { return this.childNodes.map((c) => c.textContent).join(''); }
-  getAttribute(n) { return n === 'class' ? (this.attrs.class ?? null) : (this.attrs[n] ?? null); }
-  contains(o) { for (let e = o; e; e = e.parentElement) if (e === this) return true; return false; }
-  get nodeType() { return 1; }
-  *walk() { for (const c of this.children) { yield c; yield* c.walk(); } }
-  matches(sel) { return sel.split(',').some((s) => simple(this, s.trim())); }
-  querySelectorAll(sel) { return [...this.walk()].filter((e) => e.matches(sel)); }
-  querySelector(sel) { return this.querySelectorAll(sel)[0] ?? null; }
-}
-class Text { constructor(t) { this.innerText = this.textContent = t; this.parentElement = null; this.nodeType = 3; } }
-
-function simple(el, s) {
-  const m = s.match(/^([a-z0-9]*)((?:\[[^\]]+\]|\.[\w-]+|#[\w-]+)*)$/i);
-  if (!m) throw new Error(`fake DOM cannot parse ${s}`);
-  if (m[1] && el.tagName !== m[1].toUpperCase()) return false;
-  for (const part of m[2].match(/\[[^\]]+\]|\.[\w-]+|#[\w-]+/g) || []) {
-    if (part[0] === '.') { if (!(el.attrs.class || '').split(/\s+/).includes(part.slice(1))) return false; continue; }
-    if (part[0] === '#') { if (el.attrs.id !== part.slice(1)) return false; continue; }
-    const a = part.slice(1, -1).match(/^([\w-]+)(?:(\*?=)"([^"]*)")?$/);
-    const v = el.getAttribute(a[1]);
-    if (v === null) return false;
-    if (a[2] === '=' && v !== a[3]) return false;
-    if (a[2] === '*=' && !v.includes(a[3])) return false;
-  }
-  return true;
-}
-const h = (tag, attrs, ...kids) => new El(tag, attrs || {}, kids);
+import { h } from './fakedom.mjs';
 
 function extract(root, providerId) {
   const ctx = { globalThis: {} };

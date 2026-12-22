@@ -13,6 +13,7 @@ shoot() { # name width height
     --screenshot "$root/screenshots/$1.png" "http://127.0.0.1:8797/src/ui/$1.html" >/dev/null 2>&1
 }
 mkdir -p "$root/screenshots"
-shoot popup 300 370
+shoot popup 300 480
 shoot ask 440 460
 shoot export 460 650
+shoot talk 820 560

@@ -41,6 +41,13 @@ conversations you started in a temporary chat and then decided to keep.
   touched element is outlined.
 - **Ask AI from the browser** — type a request in the *Ask AI* window; your local agent (Claude Code by
   default, any command you like) carries it out in the current tab while you watch.
+- **Talk to online AIs** — *Talk to an online AI…* opens a chat window for ChatGPT, Claude, Gemini (in
+  their temporary/incognito modes), Google AI Mode and Bing AI Mode without switching to them: each runs
+  in a background tab, its answers come back as Markdown with tables, code and rendered charts, and a
+  talk saves as Markdown, HTML, PDF, Word, PowerPoint, Excel or text. *Read this page as Markdown*
+  fetches the page through the [jina.ai reader](https://jina.ai/reader/). Agents use the same talks
+  (`browser_ask`, `browser_talks`, `browser_talk`, `browser_reader`): to save tokens, to get a second
+  model's opinion, or to pick up a talk you held — talk to Bing, then ask your local agent to act on it.
 - **Several browsers, one bridge** — Vivaldi, Firefox, Chrome, Edge … connect at the same time, each
   under its own name; an agent says which one to act in.
 - **MCP server** — `aishell mcp` gives Claude Code, Codex, Antigravity or any MCP client a `browser_*`
@@ -103,11 +110,18 @@ agy mcp add aishell python3 /path/to/aishell.py mcp                      # Antig
 Ask from inside the browser: with the bridge running and the port on, choose **Ask AI to do something
 here…** and type, for example, *"summarize this page and open the first link about pricing"*.
 
+Talk to an online AI: choose **Talk to an online AI…**, pick a service, type. Sign in on the service
+first where it needs it (Claude, Gemini, ChatGPT for more than a few questions). An agent does the same
+with `browser_ask` (`{"service": "bing", "prompt": "…"}`, then `{"talk": "<id>", "prompt": "…"}` to go
+on) and reads your talks with `browser_talks` and `browser_talk`.
+
 ## 🖼️ Screenshots
 
 | Toolbar menu | Ask AI window | Export window |
 |---|---|---|
 | ![The toolbar menu](screenshots/popup.png) | ![The Ask AI window](screenshots/ask.png) | ![The export window](screenshots/export.png) |
+
+![The talk window](screenshots/talk.png)
 
 ## ⚙️ Configuration
 
@@ -149,7 +163,7 @@ agent (CLI · MCP client · Ask AI job)
                                                 └──────────────────────────────────┘
 ```
 
-The extension's domain (`extension/src/domain`: commands, providers, transcripts) is pure and tested
+The extension's domain (`extension/src/domain`: commands, providers, services, talks, transcripts) is pure and tested
 under Node; the background, page agent and UI are thin adapters around it. The full specification is
 [docs/SPEC.md](docs/SPEC.md).
 
@@ -168,6 +182,11 @@ under Node; the background, page agent and UI are thin adapters around it. The f
   missing.
 - Temporary chats are recognized by URL (`temporary-chat=true`, `incognito`); the menu item stays
   usable on any chat, it then simply copies the chat.
+- Talks rely on the services' page structure too; a change shows as "composer not found" or "answered
+  nothing readable". Google and Bing keep talks in their history; Copilot itself needs a Microsoft
+  sign-in, so `bing` uses Bing's AI Mode. A captcha or sign-in page in a service tab ends the ask after
+  30 s — deal with it in that tab (*Show tab*). The first message to Google or Bing travels in the
+  address and is limited to 1 800 characters.
 - Browser pages (`vivaldi://`, `chrome://`, `about:`) and extension stores cannot be scripted.
 - `eval` runs under the page's Content Security Policy and fails on pages that forbid it.
 

@@ -4,6 +4,7 @@ import { api, sleep, waitLoaded, activeTab, ownerWindowId } from './platform.js'
 import { validate, describe, openProperties } from '../domain/commands.js';
 import { providerFor } from '../domain/providers.js';
 import { startPermanent, startExport, jobState } from './jobs.js';
+import { askCommand, listTalks, talkText, readPage } from './talks.js';
 
 const logs = new Map(); // tabId -> [{ t, text }]
 
@@ -65,6 +66,11 @@ async function showLog(tabId, log) {
   try { await injectAgent(tabId); await api.tabs.sendMessage(tabId, { type: 'aishell-log', log }); } catch { /* restricted page */ }
 }
 
+/** Adds a line to a tab's step log and shows it there. */
+export async function logInTab(tabId, text) {
+  await showLog(tabId, note(tabId, text));
+}
+
 export async function execute(cmd) {
   const error = validate(cmd);
   if (error) return { error };
@@ -85,6 +91,10 @@ export async function execute(cmd) {
       const job = await jobState(cmd.job);
       return job ? { ok: true, value: job } : { error: `unknown job ${cmd.job}` };
     }
+    if (cmd.cmd === 'ask') return await askCommand(cmd);
+    if (cmd.cmd === 'talks') return { ok: true, value: await listTalks(cmd.offset ?? 0) };
+    if (cmd.cmd === 'talk') return { ok: true, value: await talkText(cmd.talk) };
+    if (cmd.cmd === 'reader') return { ok: true, value: await readPage(cmd.url) };
     const tab = await targetTab(cmd);
     const log = note(tab.id, describe(cmd));
     switch (cmd.cmd) {

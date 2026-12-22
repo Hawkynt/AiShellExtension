@@ -1,6 +1,7 @@
 // The command vocabulary agents use to steer the browser (spec §5). Pure data and checks, no browser API.
 import { FORMATS } from './export.js';
 import { DIALECTS } from './dialects.js';
+import { SERVICES } from './services.js';
 
 // bridge/aishell.py carries the same table for its MCP tools; tests/test_aishell.py keeps the two equal.
 
@@ -39,10 +40,14 @@ export const COMMANDS = {
   chats: command('List the owner\'s ChatGPT chats (id, title, updated), 100 per page, through the target ChatGPT tab.', { offset: 'number' }),
   permanent: command('Start making the target tab\'s temporary ChatGPT/Claude chat permanent (replayed into a new chat); answers a job id.'),
   export: command('Start exporting the target tab\'s chat (or, with ids, several ChatGPT chats into one zip) to the owner\'s download folder; answers a job id. format: markdown, html, pdf, docx, pptx, xlsx, png, json, tavern, ooba or text; dialect (Markdown): gfm, glfm, commonmark, obsidian, pandoc, markdown or basic.', { format: 'string', dialect: 'string', visuals: 'boolean', ids: 'array' }, ['format']),
-  job: command('State, progress and result of a permanent or export job.', { job: 'string' }, ['job']),
+  job: command('State, progress and result of a permanent, export or ask job.', { job: 'string' }, ['job']),
+  ask: command('Ask an online AI in a background tab (service: chatgpt, claude, gemini, google, bing; or jina with a URL as prompt) in a new talk, or go on with a talk; answers { talk, answer } (Markdown), or { talk, job } once wait ms (default 50000) have passed.', { prompt: 'string', service: 'string', talk: 'string', wait: 'number' }, ['prompt'], ['service', 'talk']),
+  talks: command('List the talks with online AIs (the owner\'s and agents\'), 50 per page, newest first.', { offset: 'number' }),
+  talk: command('A talk as Markdown: every prompt and answer; pictures appear as [visual: name].', { talk: 'string' }, ['talk']),
+  reader: command('A web page as Markdown through the jina.ai reader, without opening it.', { url: 'string' }, ['url']),
 };
 
-const MAIN_ARG = ['url', 'selector', 'text', 'key', 'code'];
+const MAIN_ARG = ['url', 'selector', 'text', 'key', 'code', 'prompt'];
 
 /** Returns null for a valid command, else the reason it is refused. */
 export function validate(cmd) {
@@ -60,6 +65,7 @@ export function validate(cmd) {
   }
   if (cmd.say !== undefined && typeof cmd.say !== 'string') return `${name}: say must be a string`;
   if (name === 'export') return exportProblem(cmd);
+  if (name === 'ask' && cmd.service !== undefined && !Object.hasOwn(SERVICES, cmd.service)) return `ask: unknown service ${cmd.service} (${Object.keys(SERVICES).join(', ')})`;
   return null;
 }
 
@@ -77,12 +83,14 @@ export function describe(cmd) {
   return main ? `${cmd.cmd} ${main.length > 80 ? `${main.slice(0, 77)}…` : main}` : cmd.cmd;
 }
 
+export const ASK_WAIT = 50000;
 const LOADS = new Set(['open', 'navigate', 'back', 'forward', 'reload']);
 
 /** Milliseconds a command may take in the browser (spec §5). */
 export function deadline(cmd) {
   if (cmd.cmd === 'screenshot') return 10000;
-  if (LOADS.has(cmd.cmd) || cmd.cmd === 'chats') return 60000;
+  if (LOADS.has(cmd.cmd) || cmd.cmd === 'chats' || cmd.cmd === 'reader') return 60000;
+  if (cmd.cmd === 'ask') return (cmd.wait ?? ASK_WAIT) + 15000;
   const spec = COMMANDS[cmd.cmd];
   if (cmd.cmd === 'wait' && cmd.ms !== undefined && cmd.selector === undefined && cmd.text === undefined) return cmd.ms + 10000;
   if (spec && 'timeout' in spec.args) return (cmd.timeout ?? 10000) + 10000;

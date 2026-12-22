@@ -10,7 +10,10 @@ A browser extension for Chromium-based browsers (Vivaldi, Chrome, Edge, Brave) a
 1. lets a **local AI agent** steer the owner's own browser, visibly, through a local bridge — and only
    while the owner has the **port** switched on;
 2. lets the owner **ask an AI from inside the browser** to do something in the browser;
-3. turns a **temporary chat** on ChatGPT or Claude into a **permanent** one.
+3. turns a **temporary chat** on ChatGPT or Claude into a **permanent** one;
+4. holds **talks** with online AIs (ChatGPT, Claude, Gemini, Google AI Mode, Bing AI Mode) and reads web
+   pages as Markdown through the jina.ai **reader**, for the owner in a talk window and for agents as
+   commands (§11).
 
 ## 2. Ubiquitous language
 
@@ -29,6 +32,10 @@ A browser extension for Chromium-based browsers (Vivaldi, Chrome, Edge, Brave) a
 | **Transcript** | The ordered list of turns `{ role: "user" \| "assistant", text }` read from a chat page. |
 | **Handoff** | Making a temporary chat permanent: a new, normal chat on the same provider in which the old one is replayed. |
 | **Replay step** | One exchange of the old chat — question, its files, the answer's text, code and pictures — sent as one message the provider answers by reproducing the old answer. |
+| **Service** | An online AI the extension can talk to in a tab of its own (`chatgpt`, `claude`, `gemini`, `google`, `bing`), or the `jina` reader (§11). |
+| **Talk** | A conversation with one service held by the extension: prompts and answers (Markdown, rendered pictures) kept in the extension's storage, readable by the owner and by agents (§11). |
+| **Service tab** | The tab a talk's service runs in, opened behind the owner's current tab and reused for the talk's next prompt. |
+| **Reader** | jina.ai's reader (`https://r.jina.ai/<url>`), which answers a web page as Markdown without opening it. |
 | **Ask job** | A request typed into the extension's *Ask AI* window, run by the bridge through the configured agent command. |
 
 ## 3. The port
@@ -136,17 +143,22 @@ option or menu item). Commands that need an element wait up to `timeout` ms (def
 | `permanent` | — | starts the handoff (§8) of the target tab's temporary chat; `job: id` |
 | `export` | `format`, `dialect`?, `visuals`? (true), `ids`? | starts an export (§8.1) of the target tab's chat in `format` (an §8.1 format id: `markdown`, `html`, `pdf`, `docx`, `pptx`, `xlsx`, `png`, `json`, `tavern`, `ooba`, `text`), Markdown in `dialect` (§8.1, default `gfm`); with `ids`, those ChatGPT chats into one zip; `job: id` |
 | `job` | `job` | `value: { state, progress, result }` of a job: `state` is `running`, `done` or `failed` |
+| `ask` | `prompt`, `service` or `talk`, `wait` (50 000) | sends `prompt` to `service` in a new talk, or to the service of the existing `talk` (§11); answers `value: { talk, answer, visuals }` once answered, or `value: { talk, job }` when `wait` ms pass first; the job's `result` is that answer. `answer` is Markdown, rendered pictures named `[visual: <name>]` |
+| `talks` | `offset` (0) | `value: { items: [{ id, service, title, turns, updated }], total }`: 50 talks, newest first |
+| `talk` | `talk` | `value: { id, service, title, url, markdown }`: the talk as Markdown, every prompt and answer |
+| `reader` | `url` | `value: { title, url, markdown }`: the page through the reader (§11), without a tab |
 
 A command name outside this table answers `{ error: "unknown command <name>" }` without touching a tab.
 Validation (known name, required arguments present and of the right type) happens before execution. Argument types are `string`, `number`, `boolean` and `array` (a JSON list).
 
-**Jobs.** `permanent` and `export` take minutes. They answer at once with a job id and run on while the
+**Jobs.** `permanent`, `export` and an `ask` past its `wait` take minutes. They answer at once with a job id and run on while the
 port goes on with the next command; `job` reports their `progress` line and, once done, the `result`:
 
 - `permanent`: what the handoff answers (`steps`, `files`, `notice`).
 - `export`: `done`, `notes` and `files`, the absolute paths of the saved files in the owner's download
   folder (in Firefox a PDF is saved through the browser's own dialog and has no path). Format `text`
   answers `text` instead and leaves the clipboard alone.
+- `ask`: `{ talk, answer, visuals }`.
 - A failed job carries `error`; so does an export of several chats of which none could be read. Jobs live in the browser's session: a browser or extension restart
   forgets them (`unknown job`).
 
@@ -160,7 +172,7 @@ agent can open the port, rename a browser or start an agent.
 Every executed command is appended to the step log of its tab (last 60 entries kept, 18 shown).
 
 Every command has a **deadline** in the browser: `screenshot` 10 s; `open`, `navigate`, `back`,
-`forward`, `reload` 60 s; `chats` 60 s; a command waiting for an element or for `ms` that wait plus 10 s (its
+`forward`, `reload` 60 s; `chats` and `reader` 60 s; `ask` its `wait` plus 15 s; a command waiting for an element or for `ms` that wait plus 10 s (its
 `timeout` defaults to 10 000 ms); any other 30 s. A command past its deadline answers
 `{ error: "<cmd> did not finish within <n> s" }` and the port goes on with the next command; a
 screenshot adds that a hidden or covered window draws nothing in Chromium-based browsers and that
@@ -397,3 +409,68 @@ conversation data holds no file for — are exported as images. They used to be 
   answers use. Rendered visuals are the extension's own: chatgpt-exporter skips them.
 - MCP: modelcontextprotocol.io specification.
 - The page agent and the long-poll bridge descend from the owner's own `loom bridge` prototype.
+- Service page structure (§11): read from the live sites on 2026-12-22 (rung 3, the sites themselves);
+  a hypothesis like the chat provider selectors. Reader: jina.ai reader documentation
+  (`r.jina.ai/<url>`, `X-Return-Format: markdown`). HTML → Markdown in `src/page/markdownify.js`
+  follows the conventions of Turndown (MIT) and GFM tables, written for the elements chat answers use.
+
+## 11. Talks
+
+A **talk** is a conversation with one **service**, held by the extension in a **service tab** of its
+own. The owner talks in the talk window; agents use `ask`, `talks`, `talk` and `reader` (§5), only while
+the port is on like every command. A talk the owner held is readable by agents and the other way round:
+the owner can talk to Bing, then ask a local agent to work with what Bing said.
+
+| Service | Name | Where | Kept by the service? |
+| --- | --- | --- | --- |
+| `chatgpt` | ChatGPT | `https://chatgpt.com/?temporary-chat=true` | no: Temporary Chat |
+| `claude` | Claude | `https://claude.ai/new?incognito` | no: incognito chat |
+| `gemini` | Gemini | `https://gemini.google.com/app`, temporary chat switched on before the first prompt | no: temporary chat |
+| `google` | Google AI Mode | `https://www.google.com/search?udm=50&q=<first prompt>` | in the account's AI Mode history |
+| `bing` | Bing AI Mode | `https://www.bing.com/copilotsearch?q=<first prompt>` (Copilot itself needs a Microsoft sign-in) | in Bing's history |
+| `jina` | jina.ai reader | `https://r.jina.ai/<url>`, the prompt is the URL; no tab | — |
+
+A service that wants a sign-in shows its sign-in page in the service tab; the owner signs in there.
+
+**A talk** is `{ id, service, title, url, created, updated, turns: [{ role, text, at, visuals }], visuals, error? }`:
+`title` is the first prompt (at most 80 characters), `url` the service tab's last address, `text`
+Markdown, `visuals` the answer's rendered pictures `[{ name, b64 }]` (PNG) placed in `text` as
+`[visual: <name>]` the way §8.1 places them, named `<talk id>-<n>.png` (`visuals` counts them);
+`error` is why the last ask failed. Talks live in the extension's local storage; they stay until
+the owner deletes them.
+
+**Asking.** One prompt at a time per talk; a second one while the service answers is refused
+(`the talk is still waiting for <service>`).
+
+1. The service tab: the talk's tab while it is open and still on the service; else a new tab behind the
+   owner's current tab, in the owner's window, never in front. A new tab of a talk that has turns gets
+   the earlier turns ahead of the prompt ("Earlier in this conversation: …", the newest that fit in 12 000
+   characters, 1 800 for `google` and `bing`), so the service knows what was said. A first message longer
+   than that is refused. `google` and `bing` take the first prompt in the
+   address.
+2. In the tab: wait for the composer (30 s; else `composer not found`), switch on the temporary chat
+   where the table says so, enter the prompt, wait until the send button is ready (20 s; else
+   `the send button never became ready`), send.
+3. Wait for the answer: a new answer element, no busy marker of the service, and its text unchanged for
+   2.5 s; at most 5 minutes (`no answer from <service> within 5 minutes`). A page that after 30 s shows
+   neither an answer nor a composer — a sign-in, consent or captcha page — ends the ask with
+   `<service> shows no conversation in its tab …`; the owner deals with it in the service tab.
+4. Read the last answer as Markdown — headings, paragraphs, emphasis, inline and fenced code (with the
+   language), lists (nested, tasks), quotes, tables, links, images — leaving out buttons and other page
+   controls, plus its rendered visuals (§8.1, without screenshots). An empty answer is
+   `<service> answered nothing readable`.
+
+The ask shows in the step log of the service tab. A service tab closes after 15 minutes without a prompt
+and when its talk is deleted; the talk itself stays.
+
+**Reader.** `GET https://r.jina.ai/<url>` with `X-Return-Format: markdown`; the answer's `Title:` and
+`URL Source:` lines give `title` and `url`, the rest is `markdown`. An HTTP error answers
+`{ error: "reader: HTTP <status>" }`.
+
+**Talk window.** The menu item *Talk to an online AI…* opens it; *Read this page as Markdown* opens it
+reading the current tab through the reader. It shows the talks (newest first), a service picker for a
+new talk, the turns rendered as Markdown with their pictures, a prompt box and, while a service answers,
+`<service> is answering…`. *Show tab* brings the service tab to the front, *Save* writes the talk in an
+§8.1 format (Markdown in a dialect, HTML, PDF, Word, PowerPoint, Excel, text) to the download folder,
+*Delete* removes it. A talk an agent holds updates in an open talk window as it goes. Outside the
+extension the window shows demo data (screenshots).
