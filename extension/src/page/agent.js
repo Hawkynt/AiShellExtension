@@ -144,13 +144,7 @@
     async type(cmd) {
       const el = await element(cmd);
       el.click(); el.focus(); await sleep(150);
-      if (cmd.clear) { document.execCommand('selectAll', false, null); document.execCommand('delete', false, null); }
-      const dt = new DataTransfer();
-      dt.setData('text/plain', cmd.value);
-      const before = el.innerText;
-      el.dispatchEvent(new ClipboardEvent('paste', { clipboardData: dt, bubbles: true, cancelable: true }));
-      await sleep(200);
-      if (el.innerText === before) document.execCommand('insertText', false, cmd.value);
+      await globalThis.__aishellInsertText(el, cmd.value, !!cmd.clear);   // src/page/typing.js
       return { ok: true, value: (el.innerText || el.value || '').slice(0, 80) };
     },
     async select(cmd) {
