@@ -19,7 +19,8 @@ export const PROVIDERS = [
       composer: 'div.ProseMirror[data-composer-markdown], #prompt-textarea, textarea[name="prompt-textarea"], div.ProseMirror[contenteditable="true"]',
       send: 'button[aria-label="Send"], button[data-testid="send-button"], button#composer-submit-button',
       stop: 'button[data-testid="stop-button"], button[aria-label="Stop streaming"], button[aria-label="Stop"]',
-      answer: '[data-message-author-role="assistant"], [data-conversation-role="assistant"]',
+      // seen on chatgpt.com 2026-12-22: answers carry data-turn-response="answer", no role attribute
+      answer: '[data-turn-response="answer"], [data-message-author-role="assistant"], [data-conversation-role="assistant"]',
     },
   },
   {
