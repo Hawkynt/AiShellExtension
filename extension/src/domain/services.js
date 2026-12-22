@@ -63,6 +63,18 @@ export function onService(service, href) {
 
 export const readerUrl = (url) => `https://r.jina.ai/${url}`;
 
+export const READER_REFUSAL = 'the reader reads web pages: give an address (https://…); to ask about this page, pick an AI';
+
+/** The address a prompt to the reader means (spec §11): a URL, a bare host, or the fallback for an empty prompt; null otherwise. */
+export function readerTarget(prompt, fallback = '') {
+  const p = (prompt || '').trim();
+  if (!p) return fallback || null;
+  if (/\s/.test(p)) return null;
+  if (/^https?:\/\//i.test(p)) return p;
+  if (/^[a-z][a-z0-9+.-]*:/i.test(p)) return null;
+  return /^[\w-]+(\.[\w-]+)+(:\d+)?([/?#].*)?$/.test(p) ? `https://${p}` : null;
+}
+
 /** The reader's answer split into { title, url, markdown }: header lines (Title, URL Source, …) end at "Markdown Content:". */
 export function parseReader(text, url) {
   const at = text.search(/^Markdown Content:[ \t]*$/m);

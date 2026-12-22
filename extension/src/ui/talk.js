@@ -72,7 +72,10 @@ function render(talk, asking) {
   $('meta').textContent = talk ? `${nameOf(talk.service)} · ${when(talk.updated)}` : `with ${nameOf($('service').value)}`;
   for (const b of ['show', 'save', 'delete']) $(b).disabled = !talk;
   $('show').hidden = !talk || !!SERVICES[talk.service]?.reader;
-  $('prompt').placeholder = (talk ? SERVICES[talk.service] : SERVICES[$('service').value])?.reader ? 'A web page address (https://…)' : 'Ask something…';
+  const reader = (talk ? SERVICES[talk.service] : SERVICES[$('service').value])?.reader;
+  $('prompt').placeholder = reader ? (talk ? 'Another address, or Enter to read this page again' : 'A web page address (https://…)') : 'Ask something…';
+  if (reader && !talk && !$('prompt').value && fromUrl) $('prompt').value = fromUrl;
+  if (!reader && fromUrl && $('prompt').value === fromUrl) $('prompt').value = '';
   for (const t of talk?.turns || []) $('turns').append(renderTurn(talk, t));
   if (asking) status(`${nameOf(talk.service)} is answering…`, 'busy');
   else if (talk?.error) status(talk.error, 'error');
@@ -146,7 +149,8 @@ function setup() {
   $('form').onsubmit = async (e) => {
     e.preventDefault();
     const prompt = $('prompt').value.trim();
-    if (!prompt || $('go').disabled) return;
+    const reader = SERVICES[current?.service ?? $('service').value]?.reader;
+    if ((!prompt && !(reader && current)) || $('go').disabled) return;
     $('go').disabled = true;
     if (await ask(prompt)) $('prompt').value = ''; else $('go').disabled = false;
   };
@@ -160,8 +164,9 @@ function setup() {
   }
 }
 
-setup();
 const params = new URLSearchParams(location.search);
+const fromUrl = /^https?:/.test(params.get('from') || '') ? params.get('from') : '';
+setup();
 if (demo) open('demo1');
 else if (params.get('read')) { $('service').value = 'jina'; open(null).then(() => ask(params.get('read'))); }
 else open(params.get('talk'));
