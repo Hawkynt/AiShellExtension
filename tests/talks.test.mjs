@@ -6,7 +6,7 @@ import { readFileSync } from 'node:fs';
 import vm from 'node:vm';
 import { h } from './fakedom.mjs';
 import { SERVICES, startUrl, onService, readerUrl, readerTarget, parseReader, firstPromptMax } from '../extension/src/domain/services.js';
-import { newTalk, withTurn, placeAnswer, summary, talkMarkdown, contextPrompt, talkModel, page, TITLE_MAX } from '../extension/src/domain/talks.js';
+import { aboutPrompt, readerPage, newTalk, withTurn, placeAnswer, summary, talkMarkdown, contextPrompt, talkModel, page, TITLE_MAX } from '../extension/src/domain/talks.js';
 import { validate, deadline, describe } from '../extension/src/domain/commands.js';
 
 // ---------------------------------------------------------------------------------------------------
@@ -207,4 +207,31 @@ test('given a prompt to the reader, when its address is taken, then URLs, bare h
   assert.equal(readerTarget('what is this page about?', 'https://news.example/x'), null);
   assert.equal(readerTarget('summarize it'), null);
   assert.equal(readerTarget('ftp://example.org/file'), null);
+});
+
+test('given a page read through the reader, when an AI is asked about it, then the page goes along, shortened to fit', () => {
+  const page = { title: 'Release notes', url: 'https://example.org/notes', markdown: '# Release notes\n\nVersion 2 adds talks.' };
+  const a = aboutPrompt(page, 'What is new?', 12000);
+  assert.equal(a.send, 'About the web page "Release notes" (https://example.org/notes):\n\n# Release notes\n\nVersion 2 adds talks.\n\n---\n\nWhat is new?');
+  assert.equal(a.shown, 'About [Release notes](https://example.org/notes): What is new?');
+  const long = aboutPrompt({ ...page, markdown: 'x'.repeat(20000) }, 'Summary?', 12000);
+  assert.ok(long.send.length <= 12000, `fits: ${long.send.length}`);
+  assert.ok(long.send.includes('[… page shortened]') && long.send.endsWith('---\n\nSummary?'));
+});
+
+test('given a service that takes its first message in the address, when asked about a page, then only the address and the question go', () => {
+  const page = { title: 'Release notes', url: 'https://example.org/notes', markdown: 'y'.repeat(5000) };
+  assert.equal(aboutPrompt(page, 'What is new?', 1800, { withPage: false }).send, 'About https://example.org/notes: What is new?');
+});
+
+test('given a page without a title, when shown, then the address names it', () => {
+  assert.equal(aboutPrompt({ title: '', url: 'https://example.org/', markdown: 'z' }, 'Q', 12000).shown, 'About [https://example.org/](https://example.org/): Q');
+});
+
+test('given a reader talk, when its page is taken, then the last read page with its title comes back', () => {
+  let t = newTalk('jina', { id: 'r1', now: 1 });
+  assert.equal(readerPage(t), null);
+  t = withTurn(t, 'user', 'https://example.org/', { now: 2 });
+  t = withTurn(t, 'assistant', '# Example Domain\n\nText.', { now: 3, url: 'https://example.org/' });
+  assert.deepEqual(readerPage(t), { title: 'Example Domain', url: 'https://example.org/', markdown: '# Example Domain\n\nText.' });
 });

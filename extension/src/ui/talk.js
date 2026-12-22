@@ -1,6 +1,6 @@
 // The talk window (spec §11): talks with online AIs and the reader, rendered as Markdown, saved with the
 // export writers. Opened outside the extension (no runtime id) it shows demo data, used for the screenshots.
-import { SERVICES } from '../domain/services.js';
+import { SERVICES, readerTarget } from '../domain/services.js';
 import { talkModel } from '../domain/talks.js';
 import { renderMarkdown } from '../domain/markdown.js';
 import { DIALECTS } from '../domain/dialects.js';
@@ -28,6 +28,14 @@ const DEMO_TALK = {
     { role: 'assistant', text: 'Jupiter has about **318 Earth masses** — more than twice the mass of all other planets together.' },
   ],
 };
+const DEMO_READ = {
+  id: 'demo3', service: 'jina', title: 'https://example.org/', url: 'https://example.org/',
+  updated: Date.UTC(2026, 11, 21, 17, 0), visuals: 0,
+  turns: [
+    { role: 'user', text: 'https://example.org/' },
+    { role: 'assistant', text: '# Example Domain\n\nThis domain is for use in documentation examples without needing permission.' },
+  ],
+};
 const DEMO_LIST = [
   { id: 'demo1', service: 'bing', title: DEMO_TALK.title, turns: 4, updated: DEMO_TALK.updated },
   { id: 'demo2', service: 'gemini', title: 'Summarize this release note', turns: 2, updated: Date.UTC(2026, 11, 22, 8, 10) },
@@ -38,7 +46,7 @@ const DEMO_LIST = [
 function send(msg) {
   if (!demo) return api.runtime.sendMessage(msg);
   if (msg.type === 'talkList') return Promise.resolve({ items: DEMO_LIST, total: DEMO_LIST.length });
-  if (msg.type === 'talkGet') return Promise.resolve({ talk: msg.id === 'demo1' ? DEMO_TALK : null, asking: false });
+  if (msg.type === 'talkGet') return Promise.resolve({ talk: { demo1: DEMO_TALK, demo3: DEMO_READ }[msg.id] ?? null, asking: false });
   return Promise.resolve({ ok: true });
 }
 
@@ -73,7 +81,8 @@ function render(talk, asking) {
   for (const b of ['show', 'save', 'delete']) $(b).disabled = !talk;
   $('show').hidden = !talk || !!SERVICES[talk.service]?.reader;
   const reader = (talk ? SERVICES[talk.service] : SERVICES[$('service').value])?.reader;
-  $('prompt').placeholder = reader ? (talk ? 'Another address, or Enter to read this page again' : 'A web page address (https://…)') : 'Ask something…';
+  $('prompt').placeholder = reader ? (talk ? 'A question about this page, another address, or Enter to read it again' : 'A web page address (https://…)') : 'Ask something…';
+  $('about').hidden = !(reader && talk);
   if (reader && !talk && !$('prompt').value && fromUrl) $('prompt').value = fromUrl;
   if (!reader && fromUrl && $('prompt').value === fromUrl) $('prompt').value = '';
   for (const t of talk?.turns || []) $('turns').append(renderTurn(talk, t));
@@ -105,8 +114,10 @@ async function open(id) {
 }
 
 async function ask(prompt) {
-  const msg = currentId ? { type: 'talkAsk', talk: currentId, prompt } : { type: 'talkAsk', service: $('service').value, prompt };
-  status(`Sending to ${nameOf(current?.service ?? $('service').value)}…`, 'busy');
+  const about = current && SERVICES[current.service]?.reader && !readerTarget(prompt, current.url);
+  const msg = about ? { type: 'talkAskAbout', talk: currentId, service: $('about').value, prompt }
+    : currentId ? { type: 'talkAsk', talk: currentId, prompt } : { type: 'talkAsk', service: $('service').value, prompt };
+  status(`Sending to ${nameOf(about ? $('about').value : current?.service ?? $('service').value)}…`, 'busy');
   const r = await send(msg);
   if (r?.error) { status(r.error, 'error'); return false; }
   if (r?.talk) await open(r.talk);
@@ -131,7 +142,10 @@ async function save() {
 }
 
 function setup() {
-  for (const [id, s] of Object.entries(SERVICES)) $('service').add(new Option(s.name, id));
+  for (const [id, s] of Object.entries(SERVICES)) {
+    $('service').add(new Option(s.name, id));
+    if (!s.reader) $('about').add(new Option(`Ask ${s.name}`, id));
+  }
   for (const [id, label] of Object.entries(FORMATS)) $('format').add(new Option(label, id));
   for (const [id, d] of Object.entries(DIALECTS)) $('dialect').add(new Option(d.label, id));
   const syncDialect = () => { $('dialect').hidden = $('format').value !== 'markdown'; };
@@ -167,6 +181,6 @@ function setup() {
 const params = new URLSearchParams(location.search);
 const fromUrl = /^https?:/.test(params.get('from') || '') ? params.get('from') : '';
 setup();
-if (demo) open('demo1');
+if (demo) open(params.get('talk') || 'demo1');
 else if (params.get('read')) { $('service').value = 'jina'; open(null).then(() => ask(params.get('read'))); }
 else open(params.get('talk'));

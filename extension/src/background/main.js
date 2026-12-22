@@ -4,7 +4,7 @@ import { validName } from '../domain/identity.js';
 import { ensureLoop, stopLoop, setBadge } from './port.js';
 import { makePermanent } from './handoff.js';
 import { jobActions } from './jobs.js';
-import { listTalks, getTalk, startAsk, deleteTalk, showTab, isAsking, closeIdleTabs } from './talks.js';
+import { listTalks, getTalk, startAsk, startAskAbout, deleteTalk, showTab, isAsking, closeIdleTabs } from './talks.js';
 
 async function report(tabId, error) {
   try {
@@ -16,6 +16,7 @@ const talkActions = { // the talk window (spec §11)
   talkList: ({ offset }) => listTalks(offset ?? 0),
   talkGet: async ({ id }) => ({ talk: await getTalk(id), asking: isAsking(id) }),
   talkAsk: ({ service, talk, prompt }) => startAsk({ service, talk, prompt }).catch((e) => ({ error: e.message || String(e) })),
+  talkAskAbout: ({ talk, service, prompt }) => startAskAbout({ talk, service, prompt }).catch((e) => ({ error: e.message || String(e) })),
   talkDelete: ({ id }) => deleteTalk(id),
   talkShowTab: ({ id }) => showTab(id),
 };
