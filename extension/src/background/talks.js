@@ -1,7 +1,7 @@
 // Talks with online AIs and the reader (spec §11): storage, service tabs and asking.
 import { api, sleep, waitLoaded, ownerWindowId } from './platform.js';
 import { SERVICES, startUrl, onService, readerUrl, readerTarget, READER_REFUSAL, parseReader, firstPromptMax } from '../domain/services.js';
-import { newTalk, withTurn, placeAnswer, summary, talkMarkdown, contextPrompt, page } from '../domain/talks.js';
+import { newTalk, withTurn, placeAnswer, summary, talkMarkdown, contextPrompt, page, aboutPrompt, readerPage } from '../domain/talks.js';
 import { ASK_WAIT } from '../domain/commands.js';
 import { startJob, jobDone } from './jobs.js';
 import { logInTab } from './executor.js';
@@ -191,7 +191,7 @@ async function awaitAnswer(tabId, service, before) {
 }
 
 /** Sends the prompt to the talk's service and stores both turns; answers { talk, answer, visuals }. */
-export async function askTalk(talk, prompt, progress = () => {}) {
+export async function askTalk(talk, prompt, progress = () => {}, { shown } = {}) {
   let target = null;
   if (SERVICES[talk.service].reader) {
     target = readerTarget(prompt, talk.url);
@@ -200,7 +200,7 @@ export async function askTalk(talk, prompt, progress = () => {}) {
   }
   asking.add(talk.id);
   const keepAlive = setInterval(() => api.runtime.getPlatformInfo(), 20000); // an answer can outlast the idle timeout
-  let current = withTurn({ ...talk, error: undefined }, 'user', prompt);
+  let current = withTurn({ ...talk, error: undefined }, 'user', shown ?? prompt);
   await putTalk(current);
   try {
     let markdown;
@@ -231,8 +231,19 @@ export const isAsking = (id) => asking.has(id);
 /** Starts an ask as a job; answers { talk, job }. */
 export async function startAsk(cmd) {
   const talk = await openTalk(cmd);
-  const job = startJob('ask', (progress) => askTalk(talk, cmd.prompt, progress));
+  const job = startJob('ask', (progress) => askTalk(talk, cmd.prompt, progress, { shown: cmd.shown }));
   return { talk: talk.id, job };
+}
+
+/** Asks an AI about the page a reader talk read last, in a new talk (spec §11); answers { talk, job }. */
+export async function startAskAbout({ talk: id, service, prompt }) {
+  const reader = await getTalk(id);
+  const page = reader && readerPage(reader);
+  if (!page) throw new Error('read a page first');
+  const s = SERVICES[service];
+  if (!s || s.reader) throw new Error(`unknown AI ${service}`);
+  const { send, shown } = aboutPrompt(page, prompt.trim(), firstPromptMax(s), { withPage: !s.promptParam });
+  return startAsk({ service, prompt: send, shown });
 }
 
 /** The ask command (spec §5): the answer when it comes within wait, else the job to read it from. */

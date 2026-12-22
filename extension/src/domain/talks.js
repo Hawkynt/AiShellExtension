@@ -82,3 +82,28 @@ export function talkModel(talk, exported = new Date()) {
 
 /** One page of talks (newest first already). */
 export const page = (list, offset = 0) => ({ items: list.slice(offset, offset + PAGE), total: list.length });
+
+const SHORTENED = '\n\n[… page shortened]';
+
+/**
+ * The first message to an AI about a page the reader read (spec §11): { send, shown }. withPage false
+ * (Google, Bing) sends only the address and the question.
+ */
+export function aboutPrompt(page, question, max, { withPage = true } = {}) {
+  const name = page.title || page.url;
+  const shown = `About [${name}](${page.url}): ${question}`;
+  if (!withPage) return { send: `About ${page.url}: ${question}`, shown };
+  const head = `About the web page "${name}" (${page.url}):\n\n`;
+  const tail = `\n\n---\n\n${question}`;
+  const room = max - head.length - tail.length;
+  const body = page.markdown.length <= room ? page.markdown : page.markdown.slice(0, Math.max(0, room - SHORTENED.length)) + SHORTENED;
+  return { send: head + body + tail, shown };
+}
+
+/** The page a reader talk read last: { title, url, markdown }, or null before it read one. */
+export function readerPage(talk) {
+  const last = [...talk.turns].reverse().find((t) => t.role === 'assistant');
+  if (!last) return null;
+  const title = /^# (.+)\n/.exec(last.text)?.[1] ?? '';
+  return { title, url: talk.url, markdown: last.text };
+}
