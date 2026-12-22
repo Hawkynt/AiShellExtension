@@ -14,7 +14,7 @@ local agent through the bridge.
 **[`docs/SPEC.md`](docs/SPEC.md) is the specification and is authoritative.** When code and spec
 disagree, the spec wins unless the spec is being revised in the same change. Use its ubiquitous
 language (§2): bridge, port, agent, command, target tab, step log, chat provider, temporary chat,
-transcript, handoff, ask job.
+transcript, handoff, ask job, service, talk, service tab, reader.
 
 ## Layout
 
@@ -23,7 +23,8 @@ transcript, handoff, ask job.
 | `extension/src/domain/` | Pure domain: command table and validation, chat providers, transcripts and handoff. No browser API, no I/O. |
 | `extension/src/background/` | Service worker / event page: port loop, command executor, handoff, popup actions. |
 | `extension/src/page/agent.js` | Page agent, injected on demand: element commands and the step log. |
-| `extension/src/ui/` | Popup menu and the Ask AI window (both have a demo mode for screenshots). |
+| `extension/src/page/service.js`, `markdownify.js` | Drive a service tab for a talk (spec §11) and read an answer as Markdown. |
+| `extension/src/ui/` | Popup menu, the Ask AI, export and talk windows (demo mode for screenshots). |
 | `bridge/aishell.py` | The bridge: HTTP gate, CLI, MCP server, ask jobs. One file, no dependencies. |
 | `tools/` | Build (`build.mjs`), manifest per target, ZIP writer, CRX3 packer, screenshots. |
 | `tests/` | `*.test.mjs` (node:test) and `test_*.py` (unittest). |
