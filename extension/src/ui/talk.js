@@ -65,7 +65,7 @@ function renderTurn(talk, turn) {
   div.className = `turn ${turn.role === 'user' ? 'you' : 'ai'}`;
   const who = document.createElement('div');
   who.className = 'who';
-  who.textContent = turn.role === 'user' ? 'You' : nameOf(talk.service);
+  who.textContent = turn.role === 'user' ? 'You' : nameOf(turn.service ?? talk.service);
   const body = document.createElement('div');
   body.className = 'md';
   body.innerHTML = renderMarkdown(md); // the renderer escapes text and allows only safe URLs

@@ -129,7 +129,7 @@ export async function openTalk({ service, talk: id }) {
   return talk;
 }
 
-async function askService(talk, prompt, progress) {
+async function askService(talk, prompt, progress, { context = true } = {}) {
   const service = SERVICES[talk.service];
   const sel = service.selectors;
   let tab = await liveTab(talk);
@@ -138,7 +138,7 @@ async function askService(talk, prompt, progress) {
   let text = prompt;
   if (!tab) {
     fresh = true;
-    text = contextPrompt(talk, prompt, firstPromptMax(service));
+    text = context ? contextPrompt(talk, prompt, firstPromptMax(service)) : prompt;
     if (service.promptParam && text.length > firstPromptMax(service)) throw new Error(`the prompt is too long for a first message to ${service.name} (${text.length} of ${firstPromptMax(service)} characters)`);
     progress(`opening ${service.name}`);
     tab = await openTab(startUrl(service, text));
@@ -191,7 +191,7 @@ async function awaitAnswer(tabId, service, before) {
 }
 
 /** Sends the prompt to the talk's service and stores both turns; answers { talk, answer, visuals }. */
-export async function askTalk(talk, prompt, progress = () => {}, { shown } = {}) {
+export async function askTalk(talk, prompt, progress = () => {}, { shown, was } = {}) {
   let target = null;
   if (SERVICES[talk.service].reader) {
     target = readerTarget(prompt, talk.url);
@@ -212,7 +212,7 @@ export async function askTalk(talk, prompt, progress = () => {}, { shown } = {})
       markdown = page.title ? `# ${page.title}\n\n${page.markdown}` : page.markdown;
       url = page.url;
     } else {
-      ({ markdown, items, url } = await askService(talk, prompt, progress)); // the talk before this prompt, for the context
+      ({ markdown, items, url } = await askService(talk, prompt, progress, { context: shown === undefined })); // the talk before this prompt, for the context
     }
     const placed = placeAnswer(current, markdown, items);
     current = { ...withTurn(current, 'assistant', placed.text, { visuals: placed.visuals, url }), visuals: placed.count };
@@ -221,7 +221,7 @@ export async function askTalk(talk, prompt, progress = () => {}, { shown } = {})
     return { talk: current.id, answer: placed.text, visuals: placed.visuals.length };
   } catch (e) {
     asking.delete(talk.id);
-    await putTalk({ ...current, error: String(e.message || e) });
+    await putTalk({ ...current, ...(was ? { service: was } : {}), error: String(e.message || e) }); // a failed switch stays a reader talk
     throw e;
   } finally { clearInterval(keepAlive); }
 }
@@ -235,15 +235,18 @@ export async function startAsk(cmd) {
   return { talk: talk.id, job };
 }
 
-/** Asks an AI about the page a reader talk read last, in a new talk (spec §11); answers { talk, job }. */
+/** Goes on with an AI in a reader talk, about the page it read last (spec §11); answers { talk, job }. */
 export async function startAskAbout({ talk: id, service, prompt }) {
   const reader = await getTalk(id);
   const page = reader && readerPage(reader);
   if (!page) throw new Error('read a page first');
   const s = SERVICES[service];
   if (!s || s.reader) throw new Error(`unknown AI ${service}`);
+  if (asking.has(reader.id)) throw new Error('the talk is still reading');
   const { send, shown } = aboutPrompt(page, prompt.trim(), firstPromptMax(s), { withPage: !s.promptParam });
-  return startAsk({ service, prompt: send, shown });
+  const talk = { ...reader, service };
+  const job = startJob('ask', (progress) => askTalk(talk, send, progress, { shown, was: reader.service }));
+  return { talk: talk.id, job };
 }
 
 /** The ask command (spec §5): the answer when it comes within wait, else the job to read it from. */
