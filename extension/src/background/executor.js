@@ -33,7 +33,7 @@ async function targetTab(cmd) {
 }
 
 async function injectAgent(tabId) {
-  await api.scripting.executeScript({ target: { tabId }, files: ['src/page/agent.js'] });
+  await api.scripting.executeScript({ target: { tabId }, files: ['src/page/typing.js', 'src/page/agent.js'] });
 }
 
 async function inPage(tab, cmd, log) {
