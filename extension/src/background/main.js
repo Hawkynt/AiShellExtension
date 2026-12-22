@@ -3,6 +3,7 @@ import { api, settings, identity } from './platform.js';
 import { validName } from '../domain/identity.js';
 import { ensureLoop, stopLoop, setBadge } from './port.js';
 import { makePermanent } from './handoff.js';
+import { jobActions } from './jobs.js';
 
 async function report(tabId, error) {
   try {
@@ -11,6 +12,7 @@ async function report(tabId, error) {
 }
 
 const actions = {
+  ...jobActions,
   async state() {
     const s = await settings();
     const { bridgeState = 'off' } = await api.storage.session.get('bridgeState');

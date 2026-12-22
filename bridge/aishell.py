@@ -75,6 +75,10 @@ COMMANDS = {
     "wait": _command("Wait for an element to appear, or for ms milliseconds.", {**ELEMENT, "ms": "number"}, [], ["selector", "text", "ms"]),
     "eval": _command("Evaluate a JavaScript expression in the page and return its JSON value (subject to the page's CSP).", {"code": "string"}, ["code"]),
     "upload": _on_element("Put local files into a file input, as if the owner had picked them.", {"files": "array"}, ["files"]),
+    "chats": _command("List the owner's ChatGPT chats (id, title, updated), 100 per page, through the target ChatGPT tab.", {"offset": "number"}),
+    "permanent": _command("Start making the target tab's temporary ChatGPT/Claude chat permanent (replayed into a new chat); answers a job id."),
+    "export": _command("Start exporting the target tab's chat (or, with ids, several ChatGPT chats into one zip) to the owner's download folder; answers a job id. format: markdown, html, pdf, docx, pptx, xlsx, png, json, tavern, ooba or text; dialect (Markdown): gfm, glfm, commonmark, obsidian, pandoc, markdown or basic.", {"format": "string", "dialect": "string", "visuals": "boolean", "ids": "array"}, ["format"]),
+    "job": _command("State, progress and result of a permanent or export job.", {"job": "string"}, ["job"]),
 }
 
 _PY_TYPES = {"string": (str,), "number": (int, float), "boolean": (bool,), "array": (list,)}
@@ -603,6 +607,12 @@ _ARG_DOCS = {
     "y": "Pixels to scroll down (negative: up).", "chars": "Characters of visible text to return (default 1500).",
     "code": "JavaScript expression.", "clear": "Clear the editor first.",
     "depth": "How many levels to descend (default 12).", "limit": "Most elements to return (default 400).",
+    "offset": "How many chats to skip (paging, default 0).",
+    "format": "markdown, html, pdf, docx, pptx, xlsx, png, json, tavern, ooba or text.",
+    "dialect": "Markdown dialect: gfm (default), glfm, commonmark, obsidian, pandoc, markdown or basic.",
+    "visuals": "Include rendered diagrams, charts and images (default true).",
+    "ids": "ChatGPT conversation ids (from browser_chats) to export together into one zip.",
+    "job": "Job id answered by browser_permanent or browser_export.",
 }
 _BRIDGE_TOOLS = [
     {"name": "aishell_browsers", "description": "The browsers connected to the bridge: name, product, seconds idle.",
@@ -666,6 +676,16 @@ numeric id from `browser_tabs`. Prefer the agent tab for your own browsing, so t
 
 Elements are found by `selector` (CSS) or `text` (exact visible text). Look before acting: `browser_inspect`
 (fields, buttons, links, text) or `browser_screenshot`. `browser_eval` is subject to the page's CSP.
+
+## Chats: export and make permanent
+
+On a ChatGPT or Claude chat tab, `browser_export` saves the chat (Markdown in a chosen dialect, HTML, PDF,
+Word, PowerPoint, Excel, PNG, JSON; rendered diagrams included) to the owner's download folder, and
+`browser_permanent` replays a temporary chat into a new permanent one. Both answer a job id at once:
+poll `browser_job` every few seconds until `state` is `done` (the `result` lists the saved file paths)
+or `failed`. `browser_chats` lists the owner's ChatGPT chats for exporting several by `ids`.
+
+The port switch, the browser's name and *Ask AI* belong to the owner and are not tools.
 
 ## House rules
 

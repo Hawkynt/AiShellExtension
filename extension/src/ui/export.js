@@ -2,11 +2,13 @@
 // for, or several of the owner's ChatGPT chats.
 import { providerFor } from '../domain/providers.js';
 import { DIALECTS } from '../domain/dialects.js';
-import { FORMATS, exportChat, listChats, exportMany, askPdfPermission } from './exporter.js';
+import { FORMATS, exportChat, listChats, exportMany, askPdfPermission, pdfAllowed } from './exporter.js';
 
 const api = globalThis.browser ?? globalThis.chrome;
 const $ = (id) => document.getElementById(id);
-const tabId = Number(new URLSearchParams(location.search).get('tab'));
+const params = new URLSearchParams(location.search);
+const tabId = Number(params.get('tab'));
+const jobId = params.get('job');
 let tab = null;
 let offset = 0;
 
@@ -84,8 +86,31 @@ function demoMode() { // opened outside the extension: deterministic data for th
   report('Exported 14 turns, 3 rendered visual(s).');
 }
 
+// An agent's export job (spec §5): the background hands over the options, this window runs and closes.
+async function runJob() {
+  $('context').textContent = 'Exporting for an agent…';
+  busy(true);
+  const say = (text) => { report(text); api.runtime.sendMessage({ type: 'exportJobProgress', job: jobId, text }).catch(() => {}); };
+  let result;
+  try {
+    const { spec, error } = await api.runtime.sendMessage({ type: 'exportJobSpec', job: jobId });
+    if (error) throw new Error(error);
+    tab = await api.tabs.get(tabId);
+    if (spec.format === 'pdf' && !await pdfAllowed()) {
+      throw new Error('PDF needs the permission to print, which the owner grants once by exporting a PDF from the AI Shell menu.');
+    }
+    const options = { visuals: spec.visuals, report: say, dialect: spec.dialect };
+    result = spec.ids ? await exportMany(tab, spec.ids, spec.format, options)
+      : await exportChat(tab, spec.format, { ...options, clipboard: false });
+  } catch (e) {
+    result = { error: e.message || String(e) };
+  }
+  await api.runtime.sendMessage({ type: 'exportJobDone', job: jobId, result });
+}
+
 (async () => {
   if (!api?.runtime?.id) { demoMode(); return; }
+  if (jobId) { await runJob(); return; }
   try { tab = await api.tabs.get(tabId); } catch { tab = null; }
   const provider = tab && providerFor(tab.url);
   if (!provider) { $('context').textContent = 'Open a ChatGPT or Claude chat first.'; busy(true); return; }

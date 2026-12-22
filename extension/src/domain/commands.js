@@ -1,4 +1,7 @@
 // The command vocabulary agents use to steer the browser (spec §5). Pure data and checks, no browser API.
+import { FORMATS } from './export.js';
+import { DIALECTS } from './dialects.js';
+
 // bridge/aishell.py carries the same table for its MCP tools; tests/test_aishell.py keeps the two equal.
 
 const ELEMENT = {
@@ -33,6 +36,10 @@ export const COMMANDS = {
   wait: command('Wait for an element to appear, or for ms milliseconds.', { ...ELEMENT, ms: 'number' }, [], ['selector', 'text', 'ms']),
   eval: command('Evaluate a JavaScript expression in the page and return its JSON value (subject to the page\'s CSP).', { code: 'string' }, ['code']),
   upload: onElement('Put local files into a file input, as if the owner had picked them.', { files: 'array' }, ['files']),
+  chats: command('List the owner\'s ChatGPT chats (id, title, updated), 100 per page, through the target ChatGPT tab.', { offset: 'number' }),
+  permanent: command('Start making the target tab\'s temporary ChatGPT/Claude chat permanent (replayed into a new chat); answers a job id.'),
+  export: command('Start exporting the target tab\'s chat (or, with ids, several ChatGPT chats into one zip) to the owner\'s download folder; answers a job id. format: markdown, html, pdf, docx, pptx, xlsx, png, json, tavern, ooba or text; dialect (Markdown): gfm, glfm, commonmark, obsidian, pandoc, markdown or basic.', { format: 'string', dialect: 'string', visuals: 'boolean', ids: 'array' }, ['format']),
+  job: command('State, progress and result of a permanent or export job.', { job: 'string' }, ['job']),
 };
 
 const MAIN_ARG = ['url', 'selector', 'text', 'key', 'code'];
@@ -52,6 +59,14 @@ export function validate(cmd) {
     return `${name}: tab must be "active", "agent" or a tab id`;
   }
   if (cmd.say !== undefined && typeof cmd.say !== 'string') return `${name}: say must be a string`;
+  if (name === 'export') return exportProblem(cmd);
+  return null;
+}
+
+function exportProblem(cmd) {
+  if (!Object.hasOwn(FORMATS, cmd.format)) return `export: unknown format ${cmd.format} (${Object.keys(FORMATS).join(', ')})`;
+  if (cmd.dialect !== undefined && !Object.hasOwn(DIALECTS, cmd.dialect)) return `export: unknown dialect ${cmd.dialect} (${Object.keys(DIALECTS).join(', ')})`;
+  if (cmd.ids && cmd.format === 'text') return 'export: text exports one chat, not several';
   return null;
 }
 
@@ -67,7 +82,7 @@ const LOADS = new Set(['open', 'navigate', 'back', 'forward', 'reload']);
 /** Milliseconds a command may take in the browser (spec §5). */
 export function deadline(cmd) {
   if (cmd.cmd === 'screenshot') return 10000;
-  if (LOADS.has(cmd.cmd)) return 60000;
+  if (LOADS.has(cmd.cmd) || cmd.cmd === 'chats') return 60000;
   const spec = COMMANDS[cmd.cmd];
   if (cmd.cmd === 'wait' && cmd.ms !== undefined && cmd.selector === undefined && cmd.text === undefined) return cmd.ms + 10000;
   if (spec && 'timeout' in spec.args) return (cmd.timeout ?? 10000) + 10000;

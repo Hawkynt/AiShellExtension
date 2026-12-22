@@ -190,3 +190,18 @@ export function exportName(m, ext, date = new Date()) {
   const when = `${date.getUTCFullYear()}-${pad(date.getUTCMonth() + 1)}-${pad(date.getUTCDate())}-${pad(date.getUTCHours())}${pad(date.getUTCMinutes())}`;
   return `${[m.provider.id, title, when].filter(Boolean).join('-')}.${ext}`;
 }
+
+/** The export formats (spec §8.1): files = carries images and files, chatgpt = needs ChatGPT's data. */
+export const FORMATS = {
+  markdown: { label: 'Markdown', files: true },
+  html: { label: 'HTML', files: true },
+  pdf: { label: 'PDF', files: true },
+  docx: { label: 'Word', files: true },
+  pptx: { label: 'PowerPoint', files: true },
+  xlsx: { label: 'Excel', files: true },
+  png: { label: 'PNG image', files: true },
+  json: { label: 'JSON (ChatGPT data)', chatgpt: true },
+  tavern: { label: 'JSON for SillyTavern', chatgpt: true },
+  ooba: { label: 'JSON for text-generation-webui', chatgpt: true },
+  text: { label: 'Copy as text' },
+};
