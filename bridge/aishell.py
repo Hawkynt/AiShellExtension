@@ -78,8 +78,14 @@ COMMANDS = {
     "chats": _command("List the owner's ChatGPT chats (id, title, updated), 100 per page, through the target ChatGPT tab.", {"offset": "number"}),
     "permanent": _command("Start making the target tab's temporary ChatGPT/Claude chat permanent (replayed into a new chat); answers a job id."),
     "export": _command("Start exporting the target tab's chat (or, with ids, several ChatGPT chats into one zip) to the owner's download folder; answers a job id. format: markdown, html, pdf, docx, pptx, xlsx, png, json, tavern, ooba or text; dialect (Markdown): gfm, glfm, commonmark, obsidian, pandoc, markdown or basic.", {"format": "string", "dialect": "string", "visuals": "boolean", "ids": "array"}, ["format"]),
-    "job": _command("State, progress and result of a permanent or export job.", {"job": "string"}, ["job"]),
+    "job": _command("State, progress and result of a permanent, export or ask job.", {"job": "string"}, ["job"]),
+    "ask": _command("Ask an online AI in a background tab (service: chatgpt, claude, gemini, google, bing; or jina with a URL as prompt) in a new talk, or go on with a talk; answers { talk, answer } (Markdown), or { talk, job } once wait ms (default 50000) have passed.", {"prompt": "string", "service": "string", "talk": "string", "wait": "number"}, ["prompt"], ["service", "talk"]),
+    "talks": _command("List the talks with online AIs (the owner's and agents'), 50 per page, newest first.", {"offset": "number"}),
+    "talk": _command("A talk as Markdown: every prompt and answer; pictures appear as [visual: name].", {"talk": "string"}, ["talk"]),
+    "reader": _command("A web page as Markdown through the jina.ai reader, without opening it.", {"url": "string"}, ["url"]),
 }
+SERVICES = ("chatgpt", "claude", "gemini", "google", "bing", "jina")
+ASK_WAIT = 50000
 
 _PY_TYPES = {"string": (str,), "number": (int, float), "boolean": (bool,), "array": (list,)}
 
@@ -104,6 +110,8 @@ def validate(cmd):
         return f'{name}: tab must be "active", "agent" or a tab id'
     if "say" in cmd and not isinstance(cmd["say"], str):
         return f"{name}: say must be a string"
+    if name == "ask" and "service" in cmd and cmd["service"] not in SERVICES:
+        return f"ask: unknown service {cmd['service']} ({', '.join(SERVICES)})"
     return None
 
 
@@ -607,12 +615,16 @@ _ARG_DOCS = {
     "y": "Pixels to scroll down (negative: up).", "chars": "Characters of visible text to return (default 1500).",
     "code": "JavaScript expression.", "clear": "Clear the editor first.",
     "depth": "How many levels to descend (default 12).", "limit": "Most elements to return (default 400).",
-    "offset": "How many chats to skip (paging, default 0).",
+    "offset": "How many chats or talks to skip (paging, default 0).",
+    "prompt": "What to ask the service; for jina the address of the page to read.",
+    "service": "chatgpt, claude, gemini, google (AI Mode), bing (AI Mode) or jina (the reader); starts a new talk.",
+    "talk": "Id of a talk (from browser_ask or browser_talks) to go on with or to read.",
+    "wait": "Milliseconds to wait for the answer before answering a job id instead (default 50000).",
     "format": "markdown, html, pdf, docx, pptx, xlsx, png, json, tavern, ooba or text.",
     "dialect": "Markdown dialect: gfm (default), glfm, commonmark, obsidian, pandoc, markdown or basic.",
     "visuals": "Include rendered diagrams, charts and images (default true).",
     "ids": "ChatGPT conversation ids (from browser_chats) to export together into one zip.",
-    "job": "Job id answered by browser_permanent or browser_export.",
+    "job": "Job id answered by browser_permanent, browser_export or browser_ask.",
 }
 _BRIDGE_TOOLS = [
     {"name": "aishell_browsers", "description": "The browsers connected to the bridge: name, product, seconds idle.",
@@ -684,6 +696,17 @@ Word, PowerPoint, Excel, PNG, JSON; rendered diagrams included) to the owner's d
 `browser_permanent` replays a temporary chat into a new permanent one. Both answer a job id at once:
 poll `browser_job` every few seconds until `state` is `done` (the `result` lists the saved file paths)
 or `failed`. `browser_chats` lists the owner's ChatGPT chats for exporting several by `ids`.
+
+## Talks: online AIs and the reader
+
+`browser_ask` puts a prompt to an online AI in a background tab of the owner's browser — `chatgpt`,
+`claude`, `gemini` (temporary chats), `google` or `bing` (their AI Modes) — and answers its reply as
+Markdown, so you can get a second opinion or let another model do token-heavy work. Go on with the same
+conversation by passing the answered `talk` id; a reply slower than `wait` answers a job id for
+`browser_job`. `service: "jina"` with a URL as `prompt`, or `browser_reader`, reads a web page as
+Markdown through the jina.ai reader without opening it. The owner holds talks too, in the extension's
+talk window: `browser_talks` lists them and `browser_talk` reads one, so the owner can talk to Bing and
+then ask you to work with what Bing said.
 
 The port switch, the browser's name and *Ask AI* belong to the owner and are not tools.
 
@@ -765,7 +788,8 @@ class Mcp:
             return self._text(str(e), True)
         if self.browser and not cmd.get("browser"):
             cmd["browser"] = self.browser
-        result = self.submit(cmd, 120) or {}
+        wait = cmd.get("wait") if isinstance(cmd.get("wait"), (int, float)) else ASK_WAIT
+        result = self.submit(cmd, max(120, wait / 1000 + 30) if cmd_name == "ask" else 120) or {}
         if "error" in result:
             return self._text(str(result["error"]), True)
         png = result.get("png")

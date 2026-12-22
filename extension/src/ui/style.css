@@ -59,3 +59,37 @@ hr { border: 0; border-top: 1px solid var(--line); margin: 6px 0; }
 .export #formats { display: grid; grid-template-columns: 1fr 1fr; column-gap: 12px; }
 .export #formats legend { grid-column: 1 / -1; }
 .export select { font: inherit; padding: 2px 4px; border-radius: 4px; border: 1px solid var(--line); background: var(--bg, transparent); color: inherit; }
+.talk { display: flex; height: 100vh; }
+.talk aside { width: 230px; flex: none; border-right: 1px solid var(--line); display: flex; flex-direction: column; }
+.talk .new { display: flex; gap: 6px; padding: 10px; border-bottom: 1px solid var(--line); }
+.talk .new select { flex: 1; min-width: 0; }
+.talk nav { overflow: auto; flex: 1; padding: 4px 0; }
+.talk .entry { display: block; width: 100%; text-align: left; border: 0; background: none; color: inherit; font: inherit; padding: 6px 10px; cursor: pointer; }
+.talk .entry:hover { background: var(--hover); }
+.talk .entry.current { background: var(--hover); box-shadow: inset 3px 0 var(--accent); }
+.talk .entry .t { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.talk section { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.talk header { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; padding: 10px 14px; border-bottom: 1px solid var(--line); }
+.talk header .hint { display: inline; }
+.talk .tools { margin-left: auto; display: flex; gap: 6px; }
+.talk main { flex: 1; overflow: auto; padding: 12px 14px; display: flex; flex-direction: column; gap: 12px; }
+.talk .turn .who { font-size: 11px; color: var(--muted); margin-bottom: 2px; }
+.talk .turn.you .md { background: var(--hover); padding: 6px 10px; border-radius: 10px; display: inline-block; max-width: 90%; }
+.talk .turn.you { align-self: flex-end; text-align: right; max-width: 85%; }
+.talk .turn.you .md { text-align: left; }
+.talk .md > :first-child { margin-top: 0; } .talk .md > :last-child { margin-bottom: 0; }
+.talk .md table { border-collapse: collapse; margin: 6px 0; }
+.talk .md th, .talk .md td { border: 1px solid var(--line); padding: 3px 8px; vertical-align: top; }
+.talk .md pre { background: var(--hover); padding: 8px 10px; border-radius: 6px; overflow: auto; }
+.talk .md code { font-family: ui-monospace, Consolas, monospace; font-size: 12px; }
+.talk .md img { max-width: 100%; }
+.talk .md blockquote { margin: 6px 0; padding-left: 10px; border-left: 3px solid var(--line); color: var(--muted); }
+.talk #status { padding: 0 14px; font-size: 12px; min-height: 0; }
+.talk #status:empty { display: none; } .talk #status.busy { color: var(--accent); padding: 4px 14px; } .talk #status.error { color: #d9534f; padding: 4px 14px; }
+.talk form { display: flex; gap: 8px; padding: 10px 14px; border-top: 1px solid var(--line); }
+.talk textarea { flex: 1; resize: none; height: 54px; font: inherit; padding: 6px 8px; border-radius: 6px; border: 1px solid var(--line); background: transparent; color: inherit; }
+.talk button { font: inherit; padding: 3px 12px; border-radius: 6px; border: 0; background: var(--accent); color: #fff; cursor: pointer; }
+.talk button.secondary { background: var(--hover); color: inherit; }
+.talk button:disabled { opacity: .5; cursor: default; }
+.talk select { font: inherit; padding: 2px 4px; border-radius: 4px; border: 1px solid var(--line); background: transparent; color: inherit; }
+.talk select option { color: initial; }

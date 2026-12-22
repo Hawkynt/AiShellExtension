@@ -1,0 +1,36 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Talks — AI Shell</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body class="talk">
+  <aside>
+    <div class="new">
+      <select id="service" title="Service for a new talk"></select>
+      <button id="new" title="Start a new talk with this service">New</button>
+    </div>
+    <nav id="talks"></nav>
+  </aside>
+  <section>
+    <header>
+      <strong id="title">New talk</strong><span class="hint" id="meta"></span>
+      <span class="tools">
+        <button class="secondary" id="show" title="Bring the service tab to the front">Show tab</button>
+        <select id="format" title="Save as"></select>
+        <select id="dialect" title="Markdown dialect"></select>
+        <button class="secondary" id="save">Save</button>
+        <button class="secondary" id="delete">Delete</button>
+      </span>
+    </header>
+    <main id="turns"></main>
+    <div id="status"></div>
+    <form id="form">
+      <textarea id="prompt" placeholder="Ask something…" required></textarea>
+      <button type="submit" id="go">Send</button>
+    </form>
+  </section>
+  <script type="module" src="talk.js"></script>
+</body>
+</html>

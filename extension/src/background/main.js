@@ -4,6 +4,7 @@ import { validName } from '../domain/identity.js';
 import { ensureLoop, stopLoop, setBadge } from './port.js';
 import { makePermanent } from './handoff.js';
 import { jobActions } from './jobs.js';
+import { listTalks, getTalk, startAsk, deleteTalk, showTab, isAsking, closeIdleTabs } from './talks.js';
 
 async function report(tabId, error) {
   try {
@@ -11,8 +12,17 @@ async function report(tabId, error) {
   } catch { /* restricted page */ }
 }
 
+const talkActions = { // the talk window (spec §11)
+  talkList: ({ offset }) => listTalks(offset ?? 0),
+  talkGet: async ({ id }) => ({ talk: await getTalk(id), asking: isAsking(id) }),
+  talkAsk: ({ service, talk, prompt }) => startAsk({ service, talk, prompt }).catch((e) => ({ error: e.message || String(e) })),
+  talkDelete: ({ id }) => deleteTalk(id),
+  talkShowTab: ({ id }) => showTab(id),
+};
+
 const actions = {
   ...jobActions,
+  ...talkActions,
   async state() {
     const s = await settings();
     const { bridgeState = 'off' } = await api.storage.session.get('bridgeState');
@@ -62,7 +72,7 @@ api.windows.onFocusChanged.addListener(async (id) => { // remembers the owner's 
 });
 
 api.alarms.create('aishell-keepalive', { periodInMinutes: 0.5 });
-api.alarms.onAlarm.addListener((a) => { if (a.name === 'aishell-keepalive') ensureLoop(); });
+api.alarms.onAlarm.addListener((a) => { if (a.name === 'aishell-keepalive') { ensureLoop(); closeIdleTabs().catch(() => {}); } });
 api.runtime.onStartup.addListener(ensureLoop);
 api.runtime.onInstalled.addListener(ensureLoop);
 ensureLoop();
