@@ -432,7 +432,7 @@ the owner can talk to Bing, then ask a local agent to work with what Bing said.
 
 A service that wants a sign-in shows its sign-in page in the service tab; the owner signs in there.
 
-**A talk** is `{ id, service, title, url, created, updated, turns: [{ role, text, at, visuals }], visuals, error? }`:
+**A talk** is `{ id, service, title, url, created, updated, turns: [{ role, text, at, visuals, service? }], visuals, error? }`:
 `title` is the first prompt (at most 80 characters), `url` the service tab's last address, `text`
 Markdown, `visuals` the answer's rendered pictures `[{ name, b64 }]` (PNG) placed in `text` as
 `[visual: <name>]` the way §8.1 places them, named `<talk id>-<n>.png` (`visuals` counts them);
@@ -471,11 +471,13 @@ in a new talk the page the window was opened from. Any other text is refused wit
 pages: give an address (https://…); to ask about this page, pick an AI`.
 
 **Asking about a page.** In a reader talk the window offers an AI next to the prompt box (ChatGPT first).
-A prompt that is not an address goes to that AI as a new talk about the page read last: its first
-message is `About the web page "<title>" (<url>):`, the page's Markdown, `---` and the question. The page
-is shortened to fit 12 000 characters, ending in `[… page shortened]`. Google and Bing take their first
-message in the address (1 800 characters), so they get `About <url>: <question>` without the page and
-look it up themselves. The new talk shows the question as `About [<title>](<url>): <question>`.
+A prompt that is not an address continues the same talk with that AI: the talk's service becomes the AI,
+the question shows as typed, and the conversation goes on there. The AI's first message is `About the web
+page "<title>" (<url>):`, the page's Markdown (the page read last), `---` and the question, without other
+context. The page is shortened to fit 12 000 characters, ending in `[… page shortened]`. Google and Bing
+take their first message in the address (1 800 characters), so they get `About <url>: <question>` without
+the page and look it up themselves. Each answer remembers the service that gave it (`service` on the
+turn), so the reader's page and the AI's answers keep their names.
 
 **Talk window.** The menu item *Talk to an online AI…* opens it; *Read this page as Markdown* opens it
 reading the current tab through the reader. With `jina` picked, the prompt box starts with the address of

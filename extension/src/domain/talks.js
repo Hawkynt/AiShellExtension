@@ -1,5 +1,6 @@
 // Talks (spec §11): a conversation with one service, as the extension keeps it. Pure functions.
-// A talk: { id, service, title, url, created, updated, turns: [{ role, text, at, visuals }], visuals, error? }
+// A talk: { id, service, title, url, created, updated, turns: [{ role, text, at, visuals, service? }], visuals, error? }
+// `service` on an answer names who gave it: a reader talk can go on with an AI.
 // `visuals` on the talk counts the pictures so far, so their names stay unique within it.
 import { SERVICES } from './services.js';
 import { placeVisuals } from './export.js';
@@ -18,7 +19,7 @@ const titleOf = (text) => {
 
 /** The talk with one more turn. */
 export function withTurn(talk, role, text, { visuals = [], now = Date.now(), url } = {}) {
-  const turn = { role, text: text.trim(), at: now, visuals };
+  const turn = { role, text: text.trim(), at: now, visuals, ...(role === 'assistant' ? { service: talk.service } : {}) };
   return {
     ...talk,
     title: talk.title || (role === 'user' ? titleOf(text) : ''),
@@ -41,7 +42,7 @@ export function placeAnswer(talk, text, items) {
 export const summary = (t) => ({ id: t.id, service: t.service, title: t.title, turns: t.turns.length, updated: t.updated });
 
 const nameOf = (t) => SERVICES[t.service]?.name ?? t.service;
-const section = (talk, turn) => `## ${turn.role === 'user' ? 'You' : nameOf(talk)}\n\n${turn.text}\n`;
+const section = (talk, turn) => `## ${turn.role === 'user' ? 'You' : nameOf(turn.service ? turn : talk)}\n\n${turn.text}\n`;
 
 /** The talk as Markdown: a head, then a section per turn. */
 export function talkMarkdown(talk) {
@@ -91,7 +92,7 @@ const SHORTENED = '\n\n[… page shortened]';
  */
 export function aboutPrompt(page, question, max, { withPage = true } = {}) {
   const name = page.title || page.url;
-  const shown = `About [${name}](${page.url}): ${question}`;
+  const shown = question;
   if (!withPage) return { send: `About ${page.url}: ${question}`, shown };
   const head = `About the web page "${name}" (${page.url}):\n\n`;
   const tail = `\n\n---\n\n${question}`;

@@ -213,7 +213,7 @@ test('given a page read through the reader, when an AI is asked about it, then t
   const page = { title: 'Release notes', url: 'https://example.org/notes', markdown: '# Release notes\n\nVersion 2 adds talks.' };
   const a = aboutPrompt(page, 'What is new?', 12000);
   assert.equal(a.send, 'About the web page "Release notes" (https://example.org/notes):\n\n# Release notes\n\nVersion 2 adds talks.\n\n---\n\nWhat is new?');
-  assert.equal(a.shown, 'About [Release notes](https://example.org/notes): What is new?');
+  assert.equal(a.shown, 'What is new?');
   const long = aboutPrompt({ ...page, markdown: 'x'.repeat(20000) }, 'Summary?', 12000);
   assert.ok(long.send.length <= 12000, `fits: ${long.send.length}`);
   assert.ok(long.send.includes('[… page shortened]') && long.send.endsWith('---\n\nSummary?'));
@@ -224,8 +224,21 @@ test('given a service that takes its first message in the address, when asked ab
   assert.equal(aboutPrompt(page, 'What is new?', 1800, { withPage: false }).send, 'About https://example.org/notes: What is new?');
 });
 
-test('given a page without a title, when shown, then the address names it', () => {
-  assert.equal(aboutPrompt({ title: '', url: 'https://example.org/', markdown: 'z' }, 'Q', 12000).shown, 'About [https://example.org/](https://example.org/): Q');
+test('given a page without a title, when asked about, then the address names it', () => {
+  assert.ok(aboutPrompt({ title: '', url: 'https://example.org/', markdown: 'z' }, 'Q', 12000).send.startsWith('About the web page "https://example.org/" (https://example.org/):'));
+});
+
+test('given a reader talk continued with an AI, when written as Markdown, then each answer keeps the name of its service', () => {
+  let t = newTalk('jina', { id: 'r2', now: 1 });
+  t = withTurn(t, 'user', 'https://example.org/', { now: 2 });
+  t = withTurn(t, 'assistant', '# Example Domain', { now: 3, url: 'https://example.org/' });
+  t = { ...t, service: 'chatgpt' };
+  t = withTurn(t, 'user', 'What is it for?', { now: 4 });
+  t = withTurn(t, 'assistant', 'Documentation examples.', { now: 5 });
+  assert.equal(t.turns[1].service, 'jina');
+  assert.equal(t.turns[3].service, 'chatgpt');
+  const md = talkMarkdown(t);
+  assert.ok(md.includes('## jina.ai reader\n\n# Example Domain') && md.includes('## ChatGPT\n\nDocumentation examples.'), md);
 });
 
 test('given a reader talk, when its page is taken, then the last read page with its title comes back', () => {
