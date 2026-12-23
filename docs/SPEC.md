@@ -132,7 +132,7 @@ option or menu item). Commands that need an element wait up to `timeout` ms (def
 | `text` | `selector`? | `value`: inner text of the element or the page |
 | `click` | element | clicks it |
 | `fill` | element, `value` | replaces an input's / textarea's value the way a framework notices |
-| `type` | element, `value`, `clear`? | types into a rich-text editor (contenteditable): first as a paste, then as `insertText`; when neither changes the editor (Firefox content scripts, editors that ignore synthetic paste) it writes the text into the editor itself (lines split at `\n` into `<br>`), with `clear` replacing what was there, and fires `beforeinput` and `input` (`inputType: insertText`) so the page's framework notices. `value`: the editor's text afterwards (80 chars) |
+| `type` | element, `value`, `clear`? | types into a rich-text editor (contenteditable); with `clear` it empties the editor first and gives it time to take that in (ProseMirror reads the change back a moment later, and would drop text that came before): first as a paste, then as `insertText`; when neither changes the editor (Firefox content scripts, editors that ignore synthetic paste) it writes the text into the editor itself (lines split at `\n` into `<br>`), with `clear` replacing what was there, and fires `beforeinput` and `input` (`inputType: insertText`) so the page's framework notices. `value`: the editor's text afterwards (80 chars) |
 | `select` | element, `value` | picks a `<select>` option by value or visible text |
 | `press` | `key`, element? | dispatches keydown/keyup for `key` (`Enter`, `Escape`, `Tab`, …) |
 | `scroll` | element? or `y` | scrolls the element into view, or the page by `y` pixels |
