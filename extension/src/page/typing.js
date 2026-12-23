@@ -14,7 +14,13 @@
 
   globalThis.__aishellInsertText = async (el, value, clear) => {
     const start = el.innerText;
-    if (clear) { document.execCommand('selectAll', false, null); document.execCommand('delete', false, null); }
+    if (clear) {
+      document.execCommand('selectAll', false, null);
+      document.execCommand('delete', false, null);
+      // ProseMirror reads the deletion from its mutation observer and redraws: text pasted before that is lost. A timer,
+      // not an animation frame: a background tab gets no frames.
+      await settle();
+    }
     const before = el.innerText;
     const dt = new DataTransfer();
     dt.setData('text/plain', value);

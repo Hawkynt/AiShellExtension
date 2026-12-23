@@ -59,6 +59,39 @@ test('type: a paste the editor handles is not doubled by the fallback', async ()
   assert.equal(el.innerText, 'pasted');
 });
 
+/** ProseMirror as seen in Chromium: it reads a deletion back from the DOM a task later and then draws its own document
+ * again, an empty paragraph, over whatever came in between. */
+function loadProseMirror(el) {
+  let pending = false;
+  const ctx = {
+    document: {
+      createTextNode: (t) => new TextNode(t), createElement: () => new Br(),
+      execCommand(cmd) { if (cmd === 'delete') { el.childNodes = []; pending = true; } return cmd !== 'insertText'; },
+    },
+    DataTransfer: class { setData(_t, v) { this.v = v; } getData() { return this.v; } },
+    ClipboardEvent: class { constructor(type, o) { this.type = type; this.clipboardData = o.clipboardData; } },
+    InputEvent: class { constructor(type, o) { this.type = type; this.inputType = o.inputType; this.data = o.data; } },
+    setTimeout: (f) => { if (pending) { pending = false; el.childNodes = [new Br()]; } f(); },
+  };
+  el.dispatchEvent = function (e) {
+    this.events.push(e.type);
+    if (e.type === 'paste' && e.clipboardData.getData()) this.childNodes = [...this.childNodes.filter((n) => !(n instanceof Br)), new TextNode(e.clipboardData.getData())];
+    return true;
+  };
+  ctx.globalThis = ctx;
+  vm.runInNewContext(readFileSync(new URL('../extension/src/page/typing.js', import.meta.url), 'utf8'), ctx);
+  return ctx.__aishellInsertText;
+}
+
+for (const start of ['', 'old draft']) {
+  test(`type: with clear the text survives an editor that takes the clearing in later (from ${JSON.stringify(start)})`, async () => {
+    const el = new Editor(start);
+    await loadProseMirror(el)(el, 'probe text', true);
+    assert.equal(el.innerText, 'probe text');
+    assert.deepEqual(el.events, ['paste']);   // neither fallback ran on top
+  });
+}
+
 test('type: insertText that works is not doubled by the fallback', async () => {
   const el = new Editor('');
   await load({ execWorks: true })(el, 'typed', false);
