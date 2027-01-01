@@ -85,6 +85,16 @@ nightly):
 For agent features you also need the bridge, `aishell-bridge-<v>.py` (Python 3.9+, no packages).
 The chat handoff needs neither the bridge nor the port.
 
+### Updating
+
+1. Replace the files of the unpacked extension and `aishell.py` in place. The same folder keeps the extension's
+   id and settings.
+2. Press *Reload* on AI Shell on the extensions page, in Firefox in `about:debugging` → *This Firefox*. Do it right
+   away: until then the browser mixes old and new files. Firefox drops a temporary add-on when it
+   closes; load it again after a restart.
+3. Restart the bridge (`aishell.py serve`), then reload web pages that still show the old step log.
+4. Restart agents that are connected over MCP: they see new tools only in a new session.
+
 ## 🚀 Quick start
 
 Make a temporary chat permanent: open the temporary ChatGPT or Claude chat, click the AI Shell icon,
@@ -109,6 +119,13 @@ Give your agent the browser as tools (it starts its own bridge when none is runn
 claude mcp add --scope user aishell -- python3 /path/to/aishell.py mcp   # Claude Code
 codex mcp add aishell -- python3 /path/to/aishell.py mcp                 # Codex
 agy mcp add aishell python3 /path/to/aishell.py mcp                      # Antigravity CLI
+```
+
+Work together with the agent: tell it to *keep listening in the step log*. It then shows its question
+there and waits for your text instead of ending its turn:
+
+```bash
+python3 aishell.py send '{"cmd":"listen","say":"Which of these two offers do you want?"}'
 ```
 
 Ask from inside the browser: with the bridge running and the port on, choose **Ask AI to do something
@@ -136,6 +153,7 @@ on) and reads your talks with `browser_talks` and `browser_talk`.
 | Browser name | toolbar menu (footer); agents pick a browser by it | the product: `vivaldi`, `firefox`, … |
 | Default browser of an agent | `aishell.py mcp --browser <name>` / `AISHELL_BROWSER` | the only connected one |
 | Agent for *Ask AI* | `AISHELL_AGENT` environment variable of `aishell.py serve`: a shell command that reads the request on stdin and writes its answer to stdout | `claude -p` (found on `PATH`, else in `~/.local/bin` or `~/.claude/local`) with only the aishell MCP tools allowed |
+| Idle time after which the *Ask AI* agent ends | `AISHELL_IDLE` environment variable of `aishell.py serve`, in seconds | `1800` |
 | Permission mode of the *Ask AI* agent | `AISHELL_PERMISSION_MODE` environment variable of `aishell.py serve` | `auto`: Claude Code's safety check approves or blocks each action, as in an interactive session; `dontAsk` limits it to your allow list |
 
 Commands (`{"cmd": …}`) and their arguments are listed in [docs/SPEC.md §5](docs/SPEC.md); every
@@ -160,15 +178,30 @@ are not commands.
 
 ## 🏗️ Architecture
 
-```
-agent (CLI · MCP client · Ask AI job)
-        │  HTTP POST /cmd                       ┌──────────── browser ────────────┐
-        ▼                                       │                                  │
-  aishell.py bridge  ◄── long-poll GET /next ── │ background (port loop, executor) │
-  127.0.0.1:8765     ── command / result ─────► │   │ tabs API     │ inject        │
-                                                │   ▼              ▼               │
-                                                │ tabs        page agent + step log│
-                                                └──────────────────────────────────┘
+```mermaid
+flowchart LR
+  subgraph agents [Agents]
+    cli[CLI]
+    mcp[MCP client]
+    ask[Ask AI job]
+  end
+  bridge["aishell.py bridge<br/>127.0.0.1:8765"]
+  subgraph browser [Browser]
+    background["background<br/>port loop, executor"]
+    tabs[tabs]
+    page["page agent<br/>in the page"]
+    log["step log"]
+  end
+  owner((You))
+  agents -- "POST /cmd" --> bridge
+  bridge -- "result, your messages" --> agents
+  background -- "long-poll GET /next" --> bridge
+  background -- "POST /result" --> bridge
+  background -- "tabs API" --> tabs
+  background -- inject --> page
+  background -- steps --> log
+  owner -- "pause, resume, write" --> log
+  log --> background
 ```
 
 The extension's domain (`extension/src/domain`: commands, providers, services, talks, transcripts) is pure and tested
