@@ -16,10 +16,11 @@ export async function setBadge(state) {
 
 export async function ensureLoop() {
   if (running) return;
-  const s = await settings();
-  if (!s.portEnabled) { await setBadge('off'); return; }
-  running = true;
-  loop().finally(() => { running = false; });
+  running = true; // before the first await: several events start the port at once
+  try {
+    if (!(await settings()).portEnabled) { await setBadge('off'); return; }
+    await loop();
+  } finally { running = false; }
 }
 
 export function stopLoop() {
