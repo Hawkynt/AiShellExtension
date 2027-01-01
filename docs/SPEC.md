@@ -69,11 +69,13 @@ A browser extension for Chromium-based browsers (Vivaldi, Chrome, Edge, Brave) a
 
 | Subcommand | Behaviour |
 | --- | --- |
-| `serve` | Start the bridge on `127.0.0.1:8765` (`--port` to change; the extension's port setting must match). |
+| `serve` | Start the bridge on `127.0.0.1:8765` (`--port` or `AISHELL_PORT` to change; the extension's port setting must match). |
+| `browsers` | List the connected browsers (§4.1). |
 | `send '<json>'` | Submit one command, print the result. |
 | `shot <file.png>` | Screenshot of the target tab. |
 | `mcp` | MCP server on stdio (§6). Starts an embedded bridge when none is listening, otherwise forwards to it. |
 | `ask '<text>'` | Run an ask job from the terminal, the same way the Ask AI window does. |
+| `commands` | Print the command table (§5) as JSON. |
 
 HTTP endpoints:
 

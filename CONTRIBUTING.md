@@ -35,7 +35,8 @@ for byte. Re-record it only with a Chromium-based browser, never with our own pa
 
 Changes to the page agent or the handoff are checked by hand in a real browser as well: load
 `dist/chromium`, switch the port on, start `python3 bridge/aishell.py serve`, and drive a page with
-`aishell.py send`. The provider selectors (`extension/src/domain/providers.js`) can only be checked
+`aishell.py send`. Changes to the step log also need a real mouse and keyboard: it ignores events made by scripts, so
+drag it, write in it, pause and resume by hand, in a Chromium-based browser and in Firefox. The provider selectors (`extension/src/domain/providers.js`) can only be checked
 against the live ChatGPT and Claude sites.
 
 ## Commit conventions
