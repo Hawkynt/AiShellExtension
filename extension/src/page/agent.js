@@ -76,7 +76,7 @@
           value: e.type === 'password' ? (e.value ? '***' : '') : String(e.value ?? e.innerText ?? '').slice(0, 60), checked: e.checked })),
         buttons: [...document.querySelectorAll('button,[role=button],input[type=submit]')].filter(visible)
           .map((b) => (b.innerText || b.value || b.getAttribute('aria-label') || '').trim()).filter(Boolean).slice(0, 30),
-        links: [...document.querySelectorAll('a[href]')].filter(visible).slice(0, 30).map((a) => ({ text: a.innerText.trim().slice(0, 60), href: a.href })),
+        links: [...document.querySelectorAll('a[href]')].filter(visible).slice(0, 30).map((a) => ({ text: (a.innerText ?? a.textContent).trim().slice(0, 60), href: a.href.baseVal ?? a.href })),
         headings: [...document.querySelectorAll('h1,h2,h3')].filter(visible).map((h) => h.innerText.trim()).slice(0, 12),
         text: document.body.innerText.slice(0, cmd.chars ?? 1500),
       } };
