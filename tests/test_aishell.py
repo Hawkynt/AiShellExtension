@@ -492,6 +492,7 @@ class McpTests(unittest.TestCase):
 
     def test_a_tool_call_sends_the_command(self):
         r = self.call("tools/call", {"name": "browser_click", "arguments": {"text": "OK"}})
+        self.assertRegex(self.sent[-1].pop("agent"), r"^an agent#")
         self.assertEqual(self.sent[-1], {"cmd": "click", "text": "OK"})
         self.assertFalse(r["result"]["isError"])
 
@@ -576,6 +577,54 @@ class TalkToolTests(unittest.TestCase):
         self.assertEqual(aishell.validate({"cmd": "ask", "prompt": "x", "service": "copilot"}),
                          "ask: unknown service copilot (chatgpt, claude, gemini, google, bing, jina)")
         self.assertIsNone(aishell.validate({"cmd": "ask", "prompt": "x", "talk": "t1"}))
+
+
+class OwnerAnswersTests(unittest.TestCase):
+    """The owner's messages and the agent's name (spec §5.1)."""
+
+    def call(self, result, name="browser_click", args=None, client="claude-code"):
+        sent = []
+        m = aishell.Mcp(lambda cmd, timeout: sent.append((cmd, timeout)) or result)
+        if client is not None:
+            m.handle({"id": 1, "method": "initialize", "params": {"clientInfo": {"name": client}}})
+        out = m.handle({"id": 2, "method": "tools/call", "params": {"name": name, "arguments": args or {"text": "OK"}}})
+        return out["result"], sent[0]
+
+    def test_given_an_owner_message_then_it_follows_the_result(self):
+        r, _ = self.call({"ok": True, "owner": ["not that one", "the other"]})
+        self.assertEqual([c["text"] for c in r["content"]], [
+            '{"ok": true}', "Message from the owner, written in the step log: not that one",
+            "Message from the owner, written in the step log: the other"])
+        self.assertFalse(r["isError"])
+
+    def test_given_an_error_or_a_picture_then_the_message_still_arrives(self):
+        r, _ = self.call({"error": "paused by the owner", "owner": ["wait"]})
+        self.assertTrue(r["isError"])
+        self.assertEqual(len(r["content"]), 2)
+        r, _ = self.call({"ok": True, "png": "data:image/png;base64,AAAA", "owner": ["nice"]}, "browser_screenshot", {})
+        self.assertEqual([c["type"] for c in r["content"]], ["image", "text"])
+
+    def test_commands_carry_the_clients_name_and_an_id_of_their_own(self):
+        _, (one, _) = self.call({"ok": True})
+        _, (two, _) = self.call({"ok": True})
+        self.assertRegex(one["agent"], r"^claude-code#[0-9a-f]{8}$")
+        self.assertNotEqual(one["agent"], two["agent"])
+        _, (bare, _) = self.call({"ok": True}, client=None)
+        self.assertRegex(bare["agent"], r"^an agent#[0-9a-f]{8}$")
+
+    def test_an_agent_cannot_take_another_name(self):
+        _, (cmd, _) = self.call({"ok": True}, args={"text": "OK", "agent": "codex#1", "cmd": "close"})
+        self.assertEqual(cmd["cmd"], "click")
+        self.assertTrue(cmd["agent"].startswith("claude-code#"))
+
+    def test_listen_may_take_as_long_as_it_asks(self):
+        _, (cmd, timeout) = self.call({"ok": True, "value": {"messages": []}}, "browser_listen", {"wait": 240000, "say": "Which?"})
+        self.assertEqual((cmd["cmd"], timeout), ("listen", 270))
+
+    def test_the_guide_says_how_the_owner_answers(self):
+        text = aishell.guide({})
+        for word in ("browser_listen", "Message from the owner", "paused by the owner"):
+            self.assertIn(word, text)
 
 
 class SharedTableTests(unittest.TestCase):

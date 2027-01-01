@@ -11,6 +11,16 @@ export async function settings() {
 }
 
 let product = null;
+let instance = null;
+
+/** The instance id, made once (spec §3), also when several callers need the first one at the same time. */
+async function instanceOf() {
+  const { instanceId } = await api.storage.local.get('instanceId');
+  if (instanceId) return instanceId;
+  const made = crypto.randomUUID();
+  await api.storage.local.set({ instanceId: made });
+  return made;
+}
 
 /** This browser on the bridge (spec §3): { name, product, instance }. */
 export async function identity() {
@@ -24,12 +34,8 @@ export async function identity() {
     product = productOf(facts);
   }
   const s = await settings();
-  let { instanceId } = await api.storage.local.get('instanceId');
-  if (!instanceId) {
-    instanceId = crypto.randomUUID();
-    await api.storage.local.set({ instanceId });
-  }
-  return { name: defaultName(product, s.browserName), product: product.label, productId: product.id, instance: instanceId };
+  instance ??= instanceOf().catch((e) => { instance = null; throw e; });
+  return { name: defaultName(product, s.browserName), product: product.label, productId: product.id, instance: await instance };
 }
 
 export async function bridgeHeaders() {

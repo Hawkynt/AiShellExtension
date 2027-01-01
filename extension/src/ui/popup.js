@@ -22,6 +22,10 @@ async function load() {
   $('port-hint').textContent = state.portEnabled
     ? 'On — local agents may steer this browser'
     : 'Off — no agent can reach this browser';
+  $('pause').disabled = !state.portEnabled;
+  $('pause').classList.toggle('on', !!state.paused);
+  $('pause').setAttribute('aria-checked', String(!!state.paused));
+  $('pause-hint').textContent = state.paused ? 'Paused — agents can do nothing until you resume' : 'Every agent waits until you resume';
   $('dot').className = `dot ${state.bridgeState}`;
   $('bridge').textContent = {
     on: 'Bridge connected', waiting: 'Waiting for aishell serve…', off: 'Bridge not used',
@@ -41,6 +45,7 @@ async function load() {
   }
 
   $('port').onclick = async () => { await send({ type: 'setPort', on: !state.portEnabled }); load(); };
+  $('pause').onclick = async () => { await send({ type: 'ownerPause', on: !state.paused }); load(); };
   $('bridge-port').onchange = async (e) => { await send({ type: 'setBridgePort', port: e.target.value }); load(); };
   $('browser-name').onchange = async (e) => {
     const r = await send({ type: 'setBrowserName', name: e.target.value });

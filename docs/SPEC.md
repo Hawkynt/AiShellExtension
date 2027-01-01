@@ -26,7 +26,9 @@ A browser extension for Chromium-based browsers (Vivaldi, Chrome, Edge, Brave) a
 | **Command** | One JSON object `{ "cmd": <name>, … }` an agent asks the browser to run (§5). |
 | **Target tab** | The tab a command acts on: `"active"` (default), `"agent"` (a dedicated tab the extension opens and reuses) or a numeric tab id. |
 | **Owner's window** | The normal browser window the owner used last. The Ask AI window and other popups never count, also where the browser reports them as last focused (Firefox ignores the window-type filter): the extension remembers the last focused normal window itself. `"active"` is the active tab of this window. |
-| **Step log** | The on-page panel in the target tab listing what the agent did, plus the orange outline on the element it touched. |
+| **Step log** | The on-page panel in the target tab listing what the agent did, plus the orange outline on the element it touched. The owner can move and fold it, pause the agents in it and write to the agent (§5.1). |
+| **Pause** | The owner's stop sign for every agent in this browser: while it is set, commands are refused, not queued (§5.1). |
+| **Message** | What the owner writes in a tab's step log to the agent that steers the tab (§5.1). |
 | **Chat provider** | A chat site the extension understands: ChatGPT (`chatgpt.com`, `chat.openai.com`) or Claude (`claude.ai`). |
 | **Temporary chat** | A provider chat that the provider does not keep: ChatGPT's *Temporary Chat* (`temporary-chat=true` in the URL), Claude's *incognito* chat (`incognito` in the URL). |
 | **Transcript** | The ordered list of turns `{ role: "user" \| "assistant", text }` read from a chat page. |
@@ -146,6 +148,7 @@ option or menu item). Commands that need an element wait up to `timeout` ms (def
 | `ask` | `prompt`, `service` or `talk`, `wait` (50 000) | sends `prompt` to `service` in a new talk, or to the service of the existing `talk` (§11); answers `value: { talk, answer, visuals }` once answered, or `value: { talk, job }` when `wait` ms pass first; the job's `result` is that answer. `answer` is Markdown, rendered pictures named `[visual: <name>]` |
 | `talks` | `offset` (0) | `value: { items: [{ id, service, title, turns, updated }], total }`: 50 talks, newest first |
 | `talk` | `talk` | `value: { id, service, title, url, markdown }`: the talk as Markdown, every prompt and answer |
+| `listen` | `wait` (50 000, at most 300 000) | waits for the owner (§5.1) with `say` as the question in the target tab's step log: `value: { messages: [<text>], paused }` |
 | `reader` | `url` | `value: { title, url, markdown }`: the page through the reader (§11), without a tab |
 
 A command name outside this table answers `{ error: "unknown command <name>" }` without touching a tab.
@@ -166,17 +169,59 @@ An export runs in an export window the extension opens behind the owner's curren
 the job ends. PDF in a Chromium browser needs the permission the owner grants once from the export
 window (§8.1); without it the job fails and says so.
 
-**Owner only.** The port switch, the browser's name, the bridge port and *Ask AI* are not commands: no
+**Owner only.** The port switch, the pause, the browser's name, the bridge port and *Ask AI* are not commands: no
 agent can open the port, rename a browser or start an agent.
 
 Every executed command is appended to the step log of its tab (last 60 entries kept, 18 shown).
 
 Every command has a **deadline** in the browser: `screenshot` 10 s; `open`, `navigate`, `back`,
-`forward`, `reload` 60 s; `chats` and `reader` 60 s; `ask` its `wait` plus 15 s; a command waiting for an element or for `ms` that wait plus 10 s (its
+`forward`, `reload` 60 s; `chats` and `reader` 60 s; `ask` and `listen` their `wait` plus 15 s; a command waiting for an element or for `ms` that wait plus 10 s (its
 `timeout` defaults to 10 000 ms); any other 30 s. A command past its deadline answers
 `{ error: "<cmd> did not finish within <n> s" }` and the port goes on with the next command; a
 screenshot adds that a hidden or covered window draws nothing in Chromium-based browsers and that
 `activate` brings it to the front. A browser API that never returns can therefore not stop the port.
+
+### 5.1 The owner answers
+
+The step log is the owner's side of the conversation as well.
+
+**Moving.** The owner drags the panel by its title bar to any place in the window; it never leaves the
+window, also when that shrinks. The place is kept as the distance to the nearest edges in
+`storage.local` and used in every tab. `–` folds the panel to its title bar.
+
+**Pausing** holds for the whole browser, is switched in any step log or in the popup, is kept in
+`storage.local` until the owner resumes, and shows `❚❚` in the badge.
+
+- **Given** a pause, **when** a command arrives, **then** it is refused at once with an error starting
+  `paused by the owner: nothing was done`. It is not queued: after a pause the page may look different, and the
+  agent has to look again. Only `listen` works.
+- **When** the owner pauses while a command runs, **then** the command answers `paused by the owner while
+  <cmd> was running; it may be half done` at once, and the page agent ends it before its next step: an element
+  still waited for is not clicked, a text being typed stops.
+- What is not a step of an agent in a page goes on: a running `export`, `permanent` or `ask` job.
+
+**Messages.** What the owner writes in the panel (Enter sends, Shift+Enter breaks the line, at most 4 000
+characters) goes to the agent that acted in this tab last.
+
+- An agent names itself with the command's `agent` field, `<name>#<random>`. `aishell mcp` fills it in from the
+  client's `clientInfo.name`; the panel shows the name. Commands without it count as one agent.
+- A message travels with the result of that agent's next command, whichever it is, as `owner: [<text>]`; the
+  MCP server adds each as a text item `Message from the owner, written in the step log: …`. Every message is handed over once;
+  one the bridge did not take stays unread. When another agent takes the tab over, unread messages of the tab
+  go to that one.
+- `listen` waits for a message, or for the end of the pause it was called in, and runs beside the port loop, so other
+  commands go on. A newer `listen` of the same agent ends its earlier one with no messages. In a tab
+  the panel cannot be shown in, it answers an error, except during a pause.
+- The panel says whether the agent is waiting for the owner, and how many messages it has not read. The bridge cannot wake an
+  agent that has ended its turn.
+- While the owner needs the panel (a pause, a waiting agent, an unread message, a text not sent yet), it
+  comes back after a page load, with the text not sent yet.
+- While the owner types, element commands wait up to 5 s for 1.5 s without a key, so that an agent's focus does not catch the
+  owner's keys; afterwards the cursor returns to the panel.
+
+**The page cannot speak for the owner.** The panel lives in a closed shadow root and reacts to trusted
+events only, so scripts of the page (and `eval`) can neither read it nor write, send or resume in it. A page can
+still listen to the keys typed in its window: the panel is not a place for passwords.
 
 ## 6. MCP server
 
@@ -191,7 +236,7 @@ The server **advertises what it offers**, so an agent needs no other documentati
   `resources`, and `instructions`: what the bridge is, that the owner sees every step and must have
   the port on, how tabs and browsers are targeted, the browsers connected at that moment, the
   commands in one line each, and the house rules of ask jobs (no passwords, payments, purchases,
-  deletions or messages to others without the owner).
+  deletions or messages to others without the owner), and how the owner answers and pauses (§5.1).
 - Tools: each §5 command is one tool named `browser_<cmd>`, its input schema derived from the same
   table plus the optional `tab`, `say` and `browser`; `aishell_browsers` lists the connected browsers;
   `aishell_status` answers the bridge status (§4).

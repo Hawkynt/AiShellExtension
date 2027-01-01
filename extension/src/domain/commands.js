@@ -2,6 +2,7 @@
 import { FORMATS } from './export.js';
 import { DIALECTS } from './dialects.js';
 import { SERVICES } from './services.js';
+import { listenWait } from './owner.js';
 
 // bridge/aishell.py carries the same table for its MCP tools; tests/test_aishell.py keeps the two equal.
 
@@ -44,6 +45,7 @@ export const COMMANDS = {
   ask: command('Ask an online AI in a background tab (service: chatgpt, claude, gemini, google, bing; or jina with a URL as prompt) in a new talk, or go on with a talk; answers { talk, answer } (Markdown), or { talk, job } once wait ms (default 50000) have passed.', { prompt: 'string', service: 'string', talk: 'string', wait: 'number' }, ['prompt'], ['service', 'talk']),
   talks: command('List the talks with online AIs (the owner\'s and agents\'), 50 per page, newest first.', { offset: 'number' }),
   talk: command('A talk as Markdown: every prompt and answer; pictures appear as [visual: name].', { talk: 'string' }, ['talk']),
+  listen: command('Wait until the owner writes to you in the step log, or resumes after a pause; say is the question they see there. Answers { messages, paused }; messages is empty when wait ms (default 50000, at most 300000) pass first.', { wait: 'number' }),
   reader: command('A web page as Markdown through the jina.ai reader, without opening it.', { url: 'string' }, ['url']),
 };
 
@@ -64,6 +66,7 @@ export function validate(cmd) {
     return `${name}: tab must be "active", "agent" or a tab id`;
   }
   if (cmd.say !== undefined && typeof cmd.say !== 'string') return `${name}: say must be a string`;
+  if (cmd.agent !== undefined && typeof cmd.agent !== 'string') return `${name}: agent must be a string`;
   if (name === 'export') return exportProblem(cmd);
   if (name === 'ask' && cmd.service !== undefined && !Object.hasOwn(SERVICES, cmd.service)) return `ask: unknown service ${cmd.service} (${Object.keys(SERVICES).join(', ')})`;
   return null;
@@ -90,6 +93,7 @@ const LOADS = new Set(['open', 'navigate', 'back', 'forward', 'reload']);
 export function deadline(cmd) {
   if (cmd.cmd === 'screenshot') return 10000;
   if (LOADS.has(cmd.cmd) || cmd.cmd === 'chats' || cmd.cmd === 'reader') return 60000;
+  if (cmd.cmd === 'listen') return listenWait(cmd) + 15000;
   if (cmd.cmd === 'ask') return (cmd.wait ?? ASK_WAIT) + 15000;
   const spec = COMMANDS[cmd.cmd];
   if (cmd.cmd === 'wait' && cmd.ms !== undefined && cmd.selector === undefined && cmd.text === undefined) return cmd.ms + 10000;
