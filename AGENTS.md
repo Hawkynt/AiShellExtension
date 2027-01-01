@@ -22,7 +22,8 @@ transcript, handoff, ask job, service, talk, service tab, reader.
 |---|---|
 | `extension/src/domain/` | Pure domain: command table and validation, chat providers, transcripts and handoff. No browser API, no I/O. |
 | `extension/src/background/` | Service worker / event page: port loop, command executor, handoff, popup actions. |
-| `extension/src/page/agent.js` | Page agent, injected on demand: element commands and the step log. |
+| `extension/src/page/agent.js` | Page agent, injected on demand: element commands. |
+| `extension/src/page/panel.js` | The step log panel: closed shadow root, trusted events only (spec §5.1). |
 | `extension/src/page/service.js`, `markdownify.js` | Drive a service tab for a talk (spec §11) and read an answer as Markdown. |
 | `extension/src/ui/` | Popup menu, the Ask AI, export and talk windows (demo mode for screenshots). |
 | `bridge/aishell.py` | The bridge: HTTP gate, CLI, MCP server, ask jobs. One file, no dependencies. |
@@ -51,6 +52,8 @@ transcript, handoff, ask job, service, talk, service tab, reader.
   under Node.
 - **Two command tables, one truth.** `COMMANDS` exists in `commands.js` and in `aishell.py`; a test
   compares them. Change both or the build goes red.
+- **The page never speaks for the owner.** What the owner writes or switches in the step log counts only from
+  trusted events inside the closed shadow root.
 - **The port gates everything.** No code path may reach the bridge while `portEnabled` is false.
 - **No dependencies** in the extension, the bridge or the tools. CI may use `npx web-ext` for linting
   and signing only.

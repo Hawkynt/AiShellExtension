@@ -4,13 +4,15 @@ import { api, sleep, waitLoaded, activeTab, ownerWindowId } from './platform.js'
 import { validate, describe, openProperties } from '../domain/commands.js';
 import { providerFor } from '../domain/providers.js';
 import { startPermanent, startExport, jobState } from './jobs.js';
+import { PAUSED } from '../domain/owner.js';
+import { isPaused, steered, view, say, listen } from './owner.js';
 import { askCommand, listTalks, talkText, readPage } from './talks.js';
 
-const logs = new Map(); // tabId -> [{ t, text }]
+const logs = new Map(); // tabId -> [{ t, text, owner? }]
 
-function note(tabId, text) {
+function note(tabId, text, owner = false) {
   const log = logs.get(tabId) || [];
-  log.push({ t: new Date().toLocaleTimeString(), text });
+  log.push({ t: new Date().toLocaleTimeString(), text, ...(owner ? { owner } : {}) });
   if (log.length > 60) log.shift();
   logs.set(tabId, log);
   return log;
@@ -33,12 +35,14 @@ async function targetTab(cmd) {
 }
 
 async function injectAgent(tabId) {
-  await api.scripting.executeScript({ target: { tabId }, files: ['src/page/typing.js', 'src/page/agent.js'] });
+  await api.scripting.executeScript({ target: { tabId }, files: ['src/page/typing.js', 'src/page/panel.js', 'src/page/agent.js'] });
 }
 
 async function inPage(tab, cmd, log) {
   try { await injectAgent(tab.id); } catch (e) { return { error: `cannot act in this tab (${tab.url}): ${e.message || e}` }; }
-  return (await api.tabs.sendMessage(tab.id, { type: 'aishell-cmd', cmd, log })) ?? { error: 'no answer from the page' };
+  const now = await view(tab.id);
+  if (now.paused) return { error: PAUSED };   // the owner paused while the page agent was being injected
+  return (await api.tabs.sendMessage(tab.id, { type: 'aishell-cmd', cmd, log, view: now })) ?? { error: 'no answer from the page' };
 }
 
 async function evalInPage(tab, code) {
@@ -63,7 +67,52 @@ async function listChats(tabId, offset) {
 }
 
 async function showLog(tabId, log) {
-  try { await injectAgent(tabId); await api.tabs.sendMessage(tabId, { type: 'aishell-log', log }); } catch { /* restricted page */ }
+  try { await injectAgent(tabId); await api.tabs.sendMessage(tabId, { type: 'aishell-log', log, view: await view(tabId) }); return true; } catch { return false; /* restricted page */ }
+}
+
+/** Shows the owner's side (paused, unread, listening) anew in the step logs that are on screen. */
+export async function refreshLogs() {
+  await Promise.all([...logs].map(async ([tabId, log]) => {
+    try { await api.tabs.sendMessage(tabId, { type: 'aishell-log', log, view: await view(tabId) }); } catch { /* no step log there */ }
+  }));
+}
+
+/** Ends the element commands that are running in the pages. */
+export async function stopPages() {
+  await Promise.all([...logs.keys()].map((id) => api.tabs.sendMessage(id, { type: 'aishell-pause' }).catch(() => {})));
+}
+
+/** A page has loaded: the step log comes back while the owner may need it to answer. */
+export async function pageLoaded(tabId) {
+  if (!logs.has(tabId)) return;
+  const v = await view(tabId);
+  if (v.paused || v.listening || v.unread || v.draft) await showLog(tabId, logs.get(tabId));
+}
+
+export function forgetTab(tabId) { logs.delete(tabId); }
+
+/** The owner writes to the agent that steers a tab. */
+export async function ownerSays(tabId, text) {
+  const taken = await say(tabId, text);
+  if (taken) await showLog(tabId, note(tabId, text.trim(), true));
+  return taken;
+}
+
+/** `listen` (spec §5.1): runs beside the port loop, so that other commands go on meanwhile. */
+export async function listenCommand(cmd, portOpen) {
+  const error = validate(cmd);
+  if (error) return { error };
+  try {
+    const tab = await targetTab(cmd);
+    await steered(tab.id, cmd.agent);
+    const shown = await showLog(tab.id, note(tab.id, cmd.say || 'waits for you'));
+    if (!shown && !(await isPaused())) return { error: `the owner cannot write in this tab (${tab.url}): open a web page first` };
+    const r = await listen(cmd, tab.id, portOpen, refreshLogs);
+    refreshLogs();
+    return r.error ? { error: r.error } : { ok: true, value: r.value, mail: r.mail };
+  } catch (e) {
+    return { error: String(e.message || e) };
+  }
 }
 
 /** Adds a line to a tab's step log and shows it there. */
@@ -74,6 +123,7 @@ export async function logInTab(tabId, text) {
 export async function execute(cmd) {
   const error = validate(cmd);
   if (error) return { error };
+  if (await isPaused()) return { error: PAUSED };
   try {
     if (cmd.cmd === 'tabs') {
       const win = await ownerWindowId();
@@ -83,6 +133,7 @@ export async function execute(cmd) {
     if (cmd.cmd === 'open') {
       const tab = await api.tabs.create(openProperties(cmd));
       await api.storage.session.set({ agentTab: tab.id });
+      await steered(tab.id, cmd.agent);
       await waitLoaded(tab.id);
       await showLog(tab.id, note(tab.id, describe(cmd)));
       return { ok: true, tab: tab.id };
@@ -96,6 +147,7 @@ export async function execute(cmd) {
     if (cmd.cmd === 'talk') return { ok: true, value: await talkText(cmd.talk) };
     if (cmd.cmd === 'reader') return { ok: true, value: await readPage(cmd.url) };
     const tab = await targetTab(cmd);
+    await steered(tab.id, cmd.agent);
     const log = note(tab.id, describe(cmd));
     switch (cmd.cmd) {
       case 'navigate':

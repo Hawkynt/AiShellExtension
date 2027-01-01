@@ -1,27 +1,14 @@
-// Page agent (spec §5): injected on demand, runs one element command at a time and shows what happens — a step
-// log panel and an orange outline on the element it touches. Classic script; injecting it twice is harmless.
+// Page agent (spec §5): injected on demand, runs one element command at a time and shows what happens — the
+// step log (panel.js) and an orange outline on the element it touches. Classic script; injecting it twice is harmless.
 (() => {
   const rt = (globalThis.browser ?? globalThis.chrome).runtime;
   // step aside only for a copy whose extension instance still lives; one left by a reloaded extension is dead
   if (window !== window.top || window.__aishellAgent?.()) return;
   window.__aishellAgent = () => { try { return !!rt.id; } catch { return false; } };
   const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-  let panel;
-
-  function render(log) {
-    if (!panel || !document.documentElement.contains(panel)) {
-      panel = document.createElement('div');
-      panel.id = 'aishell-step-log';
-      panel.style.cssText = 'all:initial;position:fixed;right:12px;bottom:12px;z-index:2147483647;width:380px;max-height:45vh;overflow:auto;' +
-        'background:#1F2A3A;color:#fff;font:12px/1.45 ui-monospace,monospace;border-radius:8px;box-shadow:0 4px 18px rgba(0,0,0,.35);padding:10px 12px;opacity:.95';
-      document.documentElement.appendChild(panel);
-    }
-    const row = 'all:initial;display:block;color:#fff;font:12px/1.45 ui-monospace,monospace;margin:0 0 2px;white-space:normal';
-    const esc = (s) => String(s).replace(/[<&>]/g, (c) => ({ '<': '&lt;', '&': '&amp;', '>': '&gt;' })[c]);
-    panel.innerHTML = '<div style="all:initial;display:block;font:700 12px ui-monospace,monospace;color:#E8833A;margin-bottom:4px">AI Shell · an agent is steering this tab</div>' +
-      log.slice(-18).map((l) => `<div style="${row}"><span style="all:initial;color:#9fb3c8;font:inherit">${esc(l.t)}</span> ${esc(l.text)}</div>`).join('');
-    panel.scrollTop = panel.scrollHeight;
-  }
+  const panel = globalThis.__aishellPanel;   // src/page/panel.js
+  let pauses = 0;                            // a pause ends every command that was running when it came
+  const going = (cmd) => { if (cmd.pauses !== pauses) throw new Error('paused by the owner'); };
 
   const visible = (e) => !!(e.offsetWidth || e.offsetHeight || e.getClientRects().length);
 
@@ -39,7 +26,7 @@
 
   async function waitFor(cmd, timeout) {
     const end = Date.now() + timeout;
-    for (;;) { const el = find(cmd); if (el || Date.now() >= end) return el; await sleep(200); }
+    for (;;) { going(cmd); const el = find(cmd); if (el || Date.now() >= end) return el; await sleep(200); }
   }
 
   async function highlight(el) {
@@ -55,6 +42,8 @@
     const el = await waitFor(cmd, cmd.timeout ?? 10000);
     if (!el) throw new Error(`not found: ${cmd.selector || cmd.text}`);
     await highlight(el);
+    await panel.ownerQuiet();
+    going(cmd);
     return el;
   }
 
@@ -122,7 +111,7 @@
         typed += ch;
         setValue(el, typed);
         el.dispatchEvent(new Event('input', { bubbles: true }));
-        if (cmd.value.length < 200) await sleep(12);
+        if (cmd.value.length < 200) { await sleep(12); going(cmd); }
       }
       el.dispatchEvent(new Event('change', { bubbles: true }));
       return { ok: true };
@@ -143,7 +132,7 @@
     },
     async type(cmd) {
       const el = await element(cmd);
-      el.click(); el.focus(); await sleep(150);
+      el.click(); el.focus(); await sleep(150); going(cmd);
       await globalThis.__aishellInsertText(el, cmd.value, !!cmd.clear);   // src/page/typing.js
       return { ok: true, value: (el.innerText || el.value || '').slice(0, 80) };
     },
@@ -156,7 +145,9 @@
       return { ok: true };
     },
     async press(cmd) {
-      const el = cmd.selector || cmd.text ? await element(cmd) : (document.activeElement || document.body);
+      await panel.ownerQuiet();
+      const el = cmd.selector || cmd.text ? await element(cmd) : ((panel.focused() ? null : document.activeElement) || document.body);
+      going(cmd);
       el.focus?.();
       for (const type of ['keydown', 'keypress', 'keyup']) {
         el.dispatchEvent(new KeyboardEvent(type, { key: cmd.key, code: cmd.key.length === 1 ? `Key${cmd.key.toUpperCase()}` : cmd.key, bubbles: true, cancelable: true }));
@@ -176,13 +167,15 @@
   };
 
   rt.onMessage.addListener((m, _sender, sendResponse) => {
-    if (m?.type === 'aishell-log') { render(m.log); return false; }
+    if (m?.type === 'aishell-log') { panel.render(m.log, m.view); return false; }
+    if (m?.type === 'aishell-pause') { pauses += 1; return false; }
     if (m?.type !== 'aishell-cmd') return false;
-    render(m.log);
+    panel.render(m.log, m.view);
     const fn = handlers[m.cmd.cmd];
-    (fn ? fn(m.cmd) : Promise.resolve({ error: `unknown command ${m.cmd.cmd}` }))
+    const writing = panel.focused();
+    (fn ? fn({ ...m.cmd, pauses }) : Promise.resolve({ error: `unknown command ${m.cmd.cmd}` }))
       .catch((e) => ({ error: String(e.message || e) }))
-      .then((r) => { if (r.error) render([...m.log, { t: new Date().toLocaleTimeString(), text: `⚠ ${r.error}` }]); sendResponse(r); });
+      .then((r) => { if (writing && !panel.focused()) panel.refocus(); if (r.error) panel.render([...m.log, { t: new Date().toLocaleTimeString(), text: `⚠ ${r.error}` }]); sendResponse(r); });
     return true;
   });
 })();

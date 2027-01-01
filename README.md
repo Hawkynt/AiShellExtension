@@ -39,6 +39,10 @@ conversations you started in a temporary chat and then decided to keep.
 - **Visible steering** — agents open, navigate, inspect, click, fill, type, select, press keys, scroll,
   wait, read text, evaluate scripts and take screenshots; each step is listed in an on-page log and the
   touched element is outlined.
+- **You stay in the conversation** — drag that log out of the way or fold it, press *Pause* to stop every
+  agent at once and *Resume* when you like, and write to the agent right there: it reads your text with its
+  next step, or waits for it (`browser_listen`). So you can correct it, answer its questions or let it
+  lead you through a site page by page.
 - **Ask AI from the browser** — type a request in the *Ask AI* window; your local agent (Claude Code by
   default, any command you like) carries it out in the current tab while you watch.
 - **Talk to online AIs** — *Talk to an online AI…* opens a chat window for ChatGPT, Claude, Gemini (in
@@ -137,13 +141,17 @@ on) and reads your talks with `browser_talks` and `browser_talk`.
 Commands (`{"cmd": …}`) and their arguments are listed in [docs/SPEC.md §5](docs/SPEC.md); every
 command takes `tab` (`"active"`, `"agent"` or a tab id) and `say` (the step-log text).
 `export` and `permanent` start a job and answer its id at once; `job` reports progress and, when done,
-the saved file paths. The port switch, the browser's name and *Ask AI* stay with you: they are not
-commands.
+the saved file paths. The port switch, the pause, the browser's name and *Ask AI* stay with you: they
+are not commands.
 
 ## 🛡️ Security
 
 - The extension connects to nothing until you switch the port on, and stops at once when you switch it
   off.
+- *Pause* in the step log or the toolbar menu refuses every command until you resume; jobs already running
+  (an export, a replay, a talk) go on.
+- A web page can neither read the step log nor write or resume in it in your name. It can see keys typed in
+  its window, though: do not type passwords there.
 - The bridge listens on `127.0.0.1` only and requires an `X-AiShell` header; it never answers a CORS
   preflight, so no web page can send it commands.
 - Agents run as you and can do in the browser what you can. Switch the port on for the task, off
@@ -188,6 +196,8 @@ under Node; the background, page agent and UI are thin adapters around it. The f
   30 s — deal with it in that tab (*Show tab*). The first message to Google or Bing travels in the
   address and is limited to 1 800 characters.
 - Browser pages (`vivaldi://`, `chrome://`, `about:`) and extension stores cannot be scripted.
+- An agent that has finished its turn cannot be woken from the browser: what you write waits in the step log
+  until it acts again. Ask it to keep listening if you want to go on together.
 - `eval` runs under the page's Content Security Policy and fails on pages that forbid it.
 
 ## 🛠️ Building

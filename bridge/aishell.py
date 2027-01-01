@@ -20,6 +20,7 @@ import json
 import mimetypes
 import os
 from collections import deque
+import secrets
 import shlex
 import shutil
 import subprocess
@@ -82,6 +83,7 @@ COMMANDS = {
     "ask": _command("Ask an online AI in a background tab (service: chatgpt, claude, gemini, google, bing; or jina with a URL as prompt) in a new talk, or go on with a talk; answers { talk, answer } (Markdown), or { talk, job } once wait ms (default 50000) have passed.", {"prompt": "string", "service": "string", "talk": "string", "wait": "number"}, ["prompt"], ["service", "talk"]),
     "talks": _command("List the talks with online AIs (the owner's and agents'), 50 per page, newest first.", {"offset": "number"}),
     "talk": _command("A talk as Markdown: every prompt and answer; pictures appear as [visual: name].", {"talk": "string"}, ["talk"]),
+    "listen": _command("Wait until the owner writes to you in the step log, or resumes after a pause; say is the question they see there. Answers { messages, paused }; messages is empty when wait ms (default 50000, at most 300000) pass first.", {"wait": "number"}),
     "reader": _command("A web page as Markdown through the jina.ai reader, without opening it.", {"url": "string"}, ["url"]),
 }
 SERVICES = ("chatgpt", "claude", "gemini", "google", "bing", "jina")
@@ -110,6 +112,8 @@ def validate(cmd):
         return f'{name}: tab must be "active", "agent" or a tab id'
     if "say" in cmd and not isinstance(cmd["say"], str):
         return f"{name}: say must be a string"
+    if "agent" in cmd and not isinstance(cmd["agent"], str):
+        return f"{name}: agent must be a string"
     if name == "ask" and "service" in cmd and cmd["service"] not in SERVICES:
         return f"ask: unknown service {cmd['service']} ({', '.join(SERVICES)})"
     return None
@@ -122,7 +126,8 @@ ASK_INSTRUCTIONS = (
     "You are steering the user's own web browser through the aishell browser_* tools. Act in the active tab "
     "unless told otherwise; look at a page with browser_inspect or browser_screenshot before acting on it. "
     "Every step you take is shown to the user in the page. Never enter passwords or payment details and never "
-    "confirm a purchase, a deletion or a message to other people: stop and ask the user instead. "
+    "confirm a purchase, a deletion or a message to other people: stop and ask the user instead (browser_listen shows "
+    "your question in the page and waits for the answer). "
     "Finish with a short answer of what you did or found."
 )
 
@@ -619,7 +624,7 @@ _ARG_DOCS = {
     "prompt": "What to ask the service; for jina the address of the page to read.",
     "service": "chatgpt, claude, gemini, google (AI Mode), bing (AI Mode) or jina (the reader); starts a new talk.",
     "talk": "Id of a talk (from browser_ask or browser_talks) to go on with or to read.",
-    "wait": "Milliseconds to wait for the answer before answering a job id instead (default 50000).",
+    "wait": "Milliseconds to wait for the answer (default 50000).",
     "format": "markdown, html, pdf, docx, pptx, xlsx, png, json, tavern, ooba or text.",
     "dialect": "Markdown dialect: gfm (default), glfm, commonmark, obsidian, pandoc, markdown or basic.",
     "visuals": "Include rendered diagrams, charts and images (default true).",
@@ -708,7 +713,18 @@ Markdown through the jina.ai reader without opening it. The owner holds talks to
 talk window: `browser_talks` lists them and `browser_talk` reads one, so the owner can talk to Bing and
 then ask you to work with what Bing said.
 
-The port switch, the browser's name and *Ask AI* belong to the owner and are not tools.
+## The owner answers
+
+The step log is also where the owner talks to you. What they type there arrives with the result of your next
+call as `Message from the owner`: it comes from them, so follow it before you go on. To ask them something, or
+to let them act in the page, call `browser_listen` with your question as `say`; it answers what they wrote, and
+an empty `messages` means they have not answered yet. When they want to be **led through pages**, do or explain
+one step, point at the element (`browser_scroll` outlines it), then `browser_listen` before the next step.
+
+The owner can **pause** every agent. Your calls then answer `paused by the owner`: stop, do not look for another
+way, and call `browser_listen` until they resume or write to you.
+
+The port switch, the pause, the browser's name and *Ask AI* belong to the owner and are not tools.
 
 ## House rules
 
@@ -717,11 +733,18 @@ people: stop and ask the owner instead.
 """
 
 
+def agent_id(name):
+    """Who sends the commands (spec §5.1): the client's name for the owner, and a random part that tells two apart."""
+    clean = "".join(c for c in str(name or "") if c.isprintable() and c != "#").strip()[:40]
+    return f"{clean or 'an agent'}#{secrets.token_hex(4)}"
+
+
 class Mcp:
     def __init__(self, submit, status=None, browser=None):
         self.submit = submit  # (cmd, timeout) -> result dict
         self.status = status or (lambda: {"ok": True, "version": VERSION, "browsers": []})
         self.browser = browser
+        self.agent = agent_id(None)
 
     def handle(self, msg):
         if not isinstance(msg, dict) or "id" not in msg:
@@ -729,6 +752,7 @@ class Mcp:
         mid, method, params = msg["id"], msg.get("method"), msg.get("params") or {}
         if method == "initialize":
             asked = params.get("protocolVersion")
+            self.agent = agent_id((params.get("clientInfo") or {}).get("name"))
             return self._ok(mid, {"protocolVersion": asked if asked in MCP_VERSIONS else MCP_VERSIONS[-1],
                                   "capabilities": {"tools": {}, "resources": {}},
                                   "serverInfo": {"name": "aishell", "version": VERSION},
@@ -781,7 +805,7 @@ class Mcp:
         cmd_name = name[len("browser_"):] if name.startswith("browser_") else None
         if cmd_name not in COMMANDS:
             return self._text(f"unknown tool {name}", True)
-        cmd = {"cmd": cmd_name, **args}
+        cmd = {**args, "cmd": cmd_name, "agent": self.agent}
         try:
             cmd = attach_files(cmd)
         except ValueError as e:
@@ -789,7 +813,17 @@ class Mcp:
         if self.browser and not cmd.get("browser"):
             cmd["browser"] = self.browser
         wait = cmd.get("wait") if isinstance(cmd.get("wait"), (int, float)) else ASK_WAIT
-        result = self.submit(cmd, max(120, wait / 1000 + 30) if cmd_name == "ask" else 120) or {}
+        result = self.submit(cmd, max(120, wait / 1000 + 30) if cmd_name in ("ask", "listen") else 120) or {}
+        return self._answer(result)
+
+    def _answer(self, result):
+        result = dict(result)
+        said = result.pop("owner", None) or []
+        out = self._content(result)
+        out["content"] += [{"type": "text", "text": f"Message from the owner, written in the step log: {m}"} for m in said]
+        return out
+
+    def _content(self, result):
         if "error" in result:
             return self._text(str(result["error"]), True)
         png = result.get("png")

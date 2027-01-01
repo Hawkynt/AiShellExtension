@@ -2,6 +2,8 @@
 import { api, settings, identity } from './platform.js';
 import { validName } from '../domain/identity.js';
 import { ensureLoop, stopLoop, setBadge } from './port.js';
+import { stopPages, refreshLogs, ownerSays, pageLoaded, forgetTab } from './executor.js';
+import { isPaused, setPaused, setDraft, tabClosed } from './owner.js';
 import { makePermanent } from './handoff.js';
 import { jobActions } from './jobs.js';
 import { listTalks, getTalk, startAsk, startAskAbout, deleteTalk, showTab, isAsking, closeIdleTabs } from './talks.js';
@@ -21,13 +23,27 @@ const talkActions = { // the talk window (spec §11)
   talkShowTab: ({ id }) => showTab(id),
 };
 
+const ownerActions = { // the step log and the popup (spec §5.1)
+  async ownerPause({ on }) {
+    await setPaused(on);
+    if (on) await stopPages();
+    const { bridgeState = 'off' } = await api.storage.session.get('bridgeState');
+    await setBadge(bridgeState);
+    await refreshLogs();
+    return { ok: true };
+  },
+  ownerSay: async ({ text }, sender) => ({ ok: !!sender.tab && await ownerSays(sender.tab.id, text) }),
+  async ownerDraft({ text }, sender) { if (sender.tab) setDraft(sender.tab.id, text); return { ok: true }; },
+};
+
 const actions = {
   ...jobActions,
   ...talkActions,
+  ...ownerActions,
   async state() {
     const s = await settings();
     const { bridgeState = 'off' } = await api.storage.session.get('bridgeState');
-    return { ...s, bridgeState: s.portEnabled ? bridgeState : 'off', identity: await identity() };
+    return { ...s, paused: await isPaused(), bridgeState: s.portEnabled ? bridgeState : 'off', identity: await identity() };
   },
   async setBrowserName({ name }) {
     const n = String(name ?? '').trim();
@@ -71,6 +87,9 @@ api.windows.onFocusChanged.addListener(async (id) => { // remembers the owner's 
   if (id === api.windows.WINDOW_ID_NONE) return;
   try { if ((await api.windows.get(id)).type === 'normal') await api.storage.session.set({ ownerWindow: id }); } catch { /* closed */ }
 });
+
+api.tabs.onUpdated.addListener((id, info) => { if (info.status === 'complete') pageLoaded(id).catch(() => {}); });
+api.tabs.onRemoved.addListener((id) => { forgetTab(id); tabClosed(id).catch(() => {}); });
 
 api.alarms.create('aishell-keepalive', { periodInMinutes: 0.5 });
 api.alarms.onAlarm.addListener((a) => { if (a.name === 'aishell-keepalive') { ensureLoop(); closeIdleTabs().catch(() => {}); } });
